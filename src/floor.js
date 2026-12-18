@@ -217,9 +217,8 @@ export function walkingFloor({bricks,batches,pose,parts,palette,reference,size,p
       b.brightness=amount ? .53 : .92
     }
   }
-  // The top of each half-unit cell estimates the walking surface. A small
-  // neighbourhood smooths over the gaps between individual studs.
-  const heights=new Float32Array(41*41)
+  // Half-unit height samples cover the heap and the aisles up to the door.
+  const heights=new Float32Array(41*45)
   function prepare(count,state,stage,chapter,open){
     if(state.digs!==digs&&digs){
       Object.assign(at,{x:0,z:9.45,yaw:0,pitch:.075})
@@ -236,20 +235,27 @@ export function walkingFloor({bricks,batches,pose,parts,palette,reference,size,p
     for(let i=0;i<level;i++){
       const b=bricks[i],p=b.position
       if(b.removed)continue
-      const k=Math.round(p.x*2)+20+41*(Math.round(p.z*2)+20)
+      const x=Math.round(p.x*2)+20,z=Math.round(p.z*2)+20
+      if(x<0||x>40||z<0||z>44)continue
+      const k=x+41*z
       heights[k]=Math.max(heights[k],p.y)
+    }
+    // Limit the slope between adjacent cells once per pile rebuild.
+    // A moving window over raw studs made the camera jump at its edges.
+    for(let i=0;i<heights.length;i++){
+      if(i%41)heights[i]=Math.max(heights[i],heights[i-1]-.56)
+      if(i>=41)heights[i]=Math.max(heights[i],heights[i-41]-.56)
+    }
+    for(let i=heights.length-1;i>=0;i--){
+      if(i%41<40)heights[i]=Math.max(heights[i],heights[i+1]-.56)
+      if(i+41<heights.length)heights[i]=Math.max(heights[i],heights[i+41]-.56)
     }
   }
   const at={x:0,z:9.45,yaw:0,pitch:.075}
   function ground(x,z){
-    let h=0
-    for(let j=Math.round(z*2)-3;j<=Math.round(z*2)+3;j++){
-      for(let i=Math.round(x*2)-3;i<=Math.round(x*2)+3;i++){
-        const y=heights[i+20+(j+20)*41]||0
-        h=Math.max(h,y-1.12*Math.hypot(x-i*.5,z-j*.5))
-      }
-    }
-    return h
+    const u=x*2+20,v=z*2+20,i=Math.floor(u)+41*Math.floor(v)
+    const a=u%1,b=v%1
+    return (1-b)*((1-a)*heights[i]+a*heights[i+1])+b*((1-a)*heights[i+41]+a*heights[i+42])
   }
   function free(x,z){
     if(z>11.85||z< -6.7||Math.abs(x)>8.96||z>6.4&&Math.abs(x)>7.56)return false
@@ -268,7 +274,7 @@ export function walkingFloor({bricks,batches,pose,parts,palette,reference,size,p
     if(free(at.x,z))at.z=z
     const before=step
     step+=Math.hypot(at.x-startX,at.z-startZ)*2.26
-    position(motion ? .038*Math.sin(step) : 0)
+    position(motion ? .018*Math.sin(step) : 0)
     return Math.floor(before/Math.PI)!==Math.floor(step/Math.PI)
   }
   function position(bob=0){

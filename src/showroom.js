@@ -1,3 +1,4 @@
+import {walkControls} from './controls.js'
 import * as T from 'three'
 import {design} from './art.js'
 import {sets,editions} from './game.js'
@@ -136,15 +137,10 @@ function exhibits(scene,count,open){
 
 export function showroom(root,state,start,back){
   const city=state.bayOpen
-  root.innerHTML=`<canvas aria-label="Showroom. Drag to look around and use the arrows to walk."></canvas>
+  root.innerHTML=`<canvas aria-label="Showroom. Drag to look around and use the stick to walk."></canvas>
     <nav><button id="return">‹ Sets</button><span id="exhibit"></span>${city?'<button id="visit">Bay 20</button>':''}</nav>
     <button id="train" hidden>Run train</button>
-    <div id="walkPad">
-      <button data-step="0" aria-label="Forward">↑</button>
-      <button data-step="1" aria-label="Left">←</button>
-      <button data-step="2" aria-label="Back">↓</button>
-      <button data-step="3" aria-label="Right">→</button>
-    </div>
+    <div id="walkPad" class="thumbstick" aria-label="Drag to walk"><span></span></div>
     <div id="tour"><button id="prev" aria-label="Previous exhibit">‹</button><span>Drag to look</span><button id="next" aria-label="Next exhibit">›</button></div>`
   const get=id=>root.querySelector('#'+id)
   get('return').onclick=back
@@ -164,8 +160,7 @@ export function showroom(root,state,start,back){
   sun.position.set(4,9,6)
   scene.add(sun,new T.HemisphereLight(0xfcfdff,0xb6caff,2.08))
   const {stops,runTrain}=exhibits(scene,state.discovered,city)
-  let index=start,yaw=0,pitch=0,frame=0,last=0,drag
-  const keys=new Set()
+  let index=start,yaw=0,pitch=0,drag
   const clamp=T.MathUtils.clamp
   const end=city?-80:-72
   function draw(){
@@ -226,15 +221,12 @@ export function showroom(root,state,start,back){
     }
     trainFrame=requestAnimationFrame(travel)
   }
-  function walk(now){
-    frame=0
-    if(!keys.size)return
-    const delta=Math.min(.06,(now-last)/1000)*3.65
-    last=now
-    const f=Number(keys.has(0))-Number(keys.has(2)),r=Number(keys.has(3))-Number(keys.has(1))
+  const controls=walkControls(get('walkPad'),3.65,(f,r,turn,tilt)=>{
+    yaw+=turn
+    pitch=clamp(pitch+tilt,-1.15,.96)
     const p=camera.position
-    let x=clamp(p.x+delta*(r*Math.cos(yaw)-f*Math.sin(yaw)),-3.52,3.52)
-    let z=clamp(p.z-delta*(r*Math.sin(yaw)+f*Math.cos(yaw)),end,3.26)
+    let x=clamp(p.x+r*Math.cos(yaw)-f*Math.sin(yaw),-3.52,3.52)
+    let z=clamp(p.z-r*Math.sin(yaw)-f*Math.cos(yaw),end,3.26)
     if(z>-71.4)x=clamp(x,-2.1,2.1)
     if(city&&Math.abs(x)<2.93&&Math.abs(z+76)<2.28){
       if(Math.abs(p.x)>=2.93)x=p.x
@@ -242,45 +234,34 @@ export function showroom(root,state,start,back){
     }
     p.set(x,1.91+clamp((-z-64)*.274,0,1.37),z)
     draw()
-    frame=requestAnimationFrame(walk)
-  }
-  function go(i){
-    keys.add(i)
-    if(!frame){last=performance.now()-20;frame=requestAnimationFrame(walk)}
-  }
-  for(const b of root.querySelectorAll('[data-step]')){
-    b.onpointerdown=e=>{b.setPointerCapture(e.pointerId);go(+b.dataset.step)}
-    b.onlostpointercapture=()=>keys.delete(+b.dataset.step)
-    b.onclick=e=>{
-      if(e.detail||frame)return
-      keys.add(+b.dataset.step)
-      last=performance.now()-60
-      walk(performance.now())
-      keys.clear()
-    }
-  }
+  })
   canvas.onpointerdown=e=>{
+    if(e.button!==0||controls.startLeft(e)||drag)return
     canvas.setPointerCapture(e.pointerId)
-    drag={x:e.clientX,y:e.clientY,yaw,pitch}
+    drag={x:e.clientX,y:e.clientY,id:e.pointerId}
   }
   canvas.onpointermove=e=>{
-    if(!drag||!canvas.hasPointerCapture(e.pointerId))return
-    yaw=drag.yaw+(e.clientX-drag.x)*.008
-    pitch=clamp(drag.pitch+(e.clientY-drag.y)*.006,-1.15,.96)
-    draw()
+    if(drag?.id!==e.pointerId)return
+    controls.look(e.clientX-drag.x,e.clientY-drag.y)
+    drag.x=e.clientX
+    drag.y=e.clientY
   }
+  canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=e=>{
+    if(drag?.id===e.pointerId)drag=null
+  }
+  function stop(){drag=null;controls.stop()}
   const events=new AbortController(),opts={signal:events.signal}
   for(const event of ['keydown','keyup'])window.addEventListener(event,e=>{
     const i=['ArrowUp','ArrowLeft','ArrowDown','ArrowRight','KeyW','KeyA','KeyS','KeyD'].indexOf(e.code)
     if(i<0)return
     e.preventDefault()
-    if(event==='keydown')go(i%4)
-    else keys.delete(i%4)
+    controls.key(e.code,event==='keydown')
   },opts)
-  window.addEventListener('blur',()=>keys.clear(),opts)
+  window.addEventListener('blur',stop,opts)
+  document.addEventListener('visibilitychange',stop,opts)
   return ()=>{
     observer.disconnect();events.abort()
-    cancelAnimationFrame(frame)
+    stop()
     cancelAnimationFrame(trainFrame)
     const resources=new Set()
     scene.traverse(o=>{if(o.isMesh){o.dispose();resources.add(o.geometry);resources.add(o.material)}})

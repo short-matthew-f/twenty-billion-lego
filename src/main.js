@@ -298,17 +298,25 @@ function release(){
   clearTimeout(holdTimer);clearTimeout(sweepTimer)
 }
 play.onpointerdown=e=>{
-  if(e.button!==0||pointer||gesture)return
-  play.setPointerCapture(e.pointerId)
+  if(e.button!==0||panel.open)return
   const x=e.clientX,y=e.clientY-play.getBoundingClientRect().top,id=e.pointerId
+  // The movement thumb can land before or after the look thumb.
+  if(scene.walking&&nav.startLeft(e,()=>{
+    if(pointer||gesture||panel.open)return
+    startPick(x,y,id)
+    release()
+  }))return
+  if(pointer||gesture)return
+  play.setPointerCapture(id)
   if(!scene.walking)return startPick(x,y,id)
   gesture={id,x,y,lastX:e.clientX,lastY:e.clientY}
-  holdTimer=setTimeout(()=>{gesture=null;startPick(x,y,id)},180)
+  holdTimer=setTimeout(()=>startPick(x,y,id),300)
 }
 play.onpointermove=e=>{
   if(gesture?.id===e.pointerId){
     const dx=e.clientX-gesture.lastX,dy=e.clientY-gesture.lastY
-    if(!gesture.looking&&Math.hypot(dx,dy)<7)return
+    if(!gesture.looking&&Math.hypot(dx,dy)<5)return
+    if(pointer?.id===gesture.id){pointer=null;clearTimeout(sweepTimer);schedule()}
     clearTimeout(holdTimer)
     gesture.looking=true
     nav.look(dx,dy)
@@ -321,10 +329,10 @@ play.onpointermove=e=>{
   }
 }
 play.onpointerup=e=>{
-  if(gesture?.id===e.pointerId&&!gesture.looking)startPick(gesture.x,gesture.y,gesture.id)
+  if(!pointer&&gesture?.id===e.pointerId&&!gesture.looking)startPick(gesture.x,gesture.y,gesture.id)
   if(gesture?.id===e.pointerId||pointer?.id===e.pointerId)release()
 }
-play.onlostpointercapture=e=>{if(pointer?.id===e.pointerId||gesture?.id===e.pointerId)release()}
+play.onpointercancel=play.onlostpointercapture=e=>{if(pointer?.id===e.pointerId||gesture?.id===e.pointerId)release()}
 window.addEventListener('blur',release)
 window.addEventListener('keydown',e=>{
   if(panel.open||e.repeat||e.target.closest('button')&&e.code==='Space'&&e.target!==$('viewToggle')&&e.target!==$('facePile'))return
@@ -622,8 +630,8 @@ function settings(){
     <p>Use Gear to increase carrying capacity, pickup size and sorting speed. Sales, Boosts and Extras improve every tool. The Brick scoop (tool 3) adds a second tray. Keep holding to fill it while the first one sorts. Full trays switch and sell automatically. Vacuums start at tool 6 and keep gathering while you play. Hold to speed them up.</p>
     <p>Work for four minutes without an upgrade and your next sale fits a free one. It improves your lowest gear level, unlocks the next tool when all three are maxed, or adds Overdrive to a fully upgraded Quantum vacuum. Each upgrade restarts the timer.</p>
     <p>Workshop estimates assume continuous collecting, immediate sales and no temporary boosts or future upgrades. Each tray upgrade also cuts handling time.</p>
-    <p>Tap a recovered model in Sets to visit the showroom. Drag to look around and use the on-screen arrows or WASD to walk.</p>
-    <p>Choose Walk to explore the unit. Drag the stick to move and swipe the room to turn. Tap or hold to dig. Find turns toward the next discovery. The showroom door is behind your starting spot. Overhead takes you back to the original view.</p>
+    <p>Tap a recovered model in Sets to visit the showroom. Use the same stick and swipe controls in the showroom.</p>
+    <p>Choose Walk to explore the unit. Drag with your left thumb near the stick to walk. Swipe with your right thumb to look in that direction. Tap bricks or hold still on them to dig. Find turns toward the next discovery. The showroom door is behind your starting spot. Overhead takes you back to the original view.</p>
     <p>Press V to switch views. Walk with WASD, look with the arrows, and press F to face a find. Hold Space to pick up. Sell with E while walking or S in overhead view.</p>
     <h3>Play offline</h3>
     <p>${saveFailed?'Saving is unavailable in this browser.':'Progress saves on this device.'} To install, use Install app in your browser menu or Share → Add to Home Screen on iPhone. The game pauses in menus and in the background.</p>
