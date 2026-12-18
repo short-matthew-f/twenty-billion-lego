@@ -280,3 +280,4 @@ dialog.shop .tabs{position:sticky;top:0;z-index:1;box-shadow:0 0 0 3px #263c5f}
 @media(max-width:460px){dialog.shop{height:714px}}
 @media(max-height:540px){dialog.shop .tabs{position:static;box-shadow:none}}
 @media(max-width:410px){#wallet.wide #money{font-size:14px}}
+.gift+.gift{border-top:1px solid #445878;margin-top:8px;padding-top:8px}

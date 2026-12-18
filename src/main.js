@@ -1,6 +1,6 @@
 import {warehouse} from './scene.js'
 import {block,coin,tray,arrows,trophy,hand,model} from './art.js'
-import {perks,level,perkValue,options,bonus,value,TOTAL,initial,gear,collect,full,startSort,duration,price,available,buy,advance,rigs,sets,remaining,throughput,branches,editions,AUTO,VAC} from './game.js'
+import {FREE_AFTER,nextFree,perks,level,perkValue,options,bonus,value,TOTAL,initial,gear,collect,full,startSort,duration,price,available,buy,advance,rigs,sets,remaining,throughput,branches,editions,AUTO,VAC} from './game.js'
 import speaker from 'lucide-static/icons/volume-2.svg'
 import muted from 'lucide-static/icons/volume-x.svg'
 import timerIcon from 'lucide-static/icons/timer.svg'
@@ -45,6 +45,24 @@ function shine(){
   })
   html('shine',s.sold===TOTAL||cooldown?'':targets.map(([x,y],i)=>`<i class="spark" style="left:${x*100}%;top:${y*100}%;scale:${i===0?1.15:.82}"></i>`).join(''))
 }
+function freeLabel(){
+  const i=nextFree(s)
+  const name=i<0?'Overdrive':i===3?rigs[s.rig+1]:branches[i]
+  const t=Math.ceil(FREE_AFTER-s.work)
+  const when=t<=0?'on next sale':'in '+Math.floor(t/60)+':'+String(t%60).padStart(2,'0')
+  return `<span>Free <b>${name}</b> ${when}</span>`
+}
+function nextGoal(){
+  // Show a concrete short-term goal during longer runs between purchases.
+  if(s.work<30)return ''
+  const candidate=options.filter(i=>Number.isFinite(price(s,i))&&
+    (i!==3||s.mods.every(m=>m===3))&&(i!==11||s.rig>=VAC))
+    .sort((a,b)=>price(s,a)-price(s,b))[0]
+  if(candidate===undefined)return ''
+  const name=candidate===3?rigs[s.rig+1]:candidate<3?branches[candidate]:perks[candidate-4].name
+  const left=Math.round((price(s,candidate)-s.money)*100)/100
+  return left>0?`<span><b>${money(left)}</b> to ${name}</span>`:`<span><b>${name}</b> ready in Upgrades</span>`
+}
 function hud(){
   const g=gear(s)
   $('left').textContent=exact(remaining(s))
@@ -62,11 +80,19 @@ function hud(){
   const amount=s.tray?'<small>'+money(value(s))+(full(s)&&level(s,5)?' · Bulk':'')+'</small>':''
   html('sale',s.sort?'Sorting…':s.sold===TOTAL?'Sold out':coin+'<span>Sort &amp; Sell'+amount+'</span>')
   $('upgrades').classList.toggle('ready',options.some(i=>available(s,i))&&s.sold!==TOTAL)
-  const text=s.sold===TOTAL?'Storage unit cleared!':s.sort?'':full(s)?'Tray full · <b>Sort &amp; Sell</b>':s.boost?'⚡ '+perkValue(s,8)/100+'× pickup · '+Math.ceil(s.boost)+'s':!s.sold&&!s.tray?hand+'<span><b>Hold or drag</b> to collect bricks</span>':!s.sold?'<span>At 2 per grab, that’s <b>10 billion grabs</b></span>':bare&&s.money>=12?'Spend your cash in <b>Upgrades</b>':g.vac?'Auto vacuum · Hold to speed up':''
   const next=sets.find(item=>item.at>s.sold)
   const goal=next&&next.at-s.sold-s.tray<=g.capacity*3
-  const tip=goal?'<span>'+next.name+' · <b>'+fmt(Math.max(0,next.at-s.sold))+'</b> to sort</span>':s.sold>0&&s.sold<200&&!cooldown?'Tap sparkles for a boost':''
-  html('message',text||(!s.sort?tip:''))
+  let message=''
+  if(s.sold===TOTAL)message='Storage unit cleared!'
+  else if(full(s)&&!s.sort)message='Tray full · <b>Sort &amp; Sell</b>'
+  else if(s.work>=FREE_AFTER-60)message=freeLabel()
+  else if(s.boost)message='⚡ '+perkValue(s,8)/100+'× pickup · '+Math.ceil(s.boost)+'s'
+  else if(!s.sold&&!s.tray)message=hand+'<span><b>Hold or drag</b> to collect bricks</span>'
+  else if(!s.sold)message='<span>At 2 per grab, that’s <b>10 billion grabs</b></span>'
+  else if(bare&&s.money>=12)message='Spend your cash in <b>Upgrades</b>'
+  else if(goal)message='<span>'+next.name+' · <b>'+fmt(next.at-s.sold)+'</b> to sort</span>'
+  else message=nextGoal()||(g.vac?'Auto vacuum · Hold to speed up':s.sold<200&&!cooldown?'Tap sparkles for a boost':'')
+  html('message',message)
   if(scene.update(s.sold/TOTAL))shine()
   dirty=true
 }
@@ -188,19 +214,25 @@ document.addEventListener('visibilitychange',()=>{release();save();last=performa
 $('sell').onclick=()=>{
   if(startSort(s)){sound(355,.15);buzz(8);hud();save()}
 }
-function sold({found,earn}){
+function sold({found,earn,upgrade}){
   untilPickup=0
-  if(pointer||!gear(s).vac||found.length)chime(found.length?720:480)
+  if(pointer||!gear(s).vac||found.length||upgrade)chime(found.length||upgrade?720:480)
   pop('wallet')
   const rect=$('sell').getBoundingClientRect()
   float('+'+money(earn),rect.left+rect.width/2,rect.top,0,-92,'#ffdd42',1050)
+  let gift=''
   if(found.length){
     const item=found.at(-1)
     $('sets').classList.add('ready')
-    notice(`<div class="gift">${model(item)}<div><div class="label">Collector set sold</div>${editions[item.edition]} ${item.name}<br><em>+$${fmt(bonus(s,item))} bonus</em></div></div>`,3600)
+    gift=`<div class="gift">${model(item)}<div><div class="label">Collector set sold</div>${editions[item.edition]} ${item.name}<br><em>+$${fmt(bonus(s,item))} bonus</em></div></div>`
     burst(play.clientWidth/2,play.clientHeight*.33)
     buzz([15,50,18])
   }
+  if(upgrade){
+    pop('upgrades')
+    gift+=`<div class="gift">${arrows}<div><div class="label">Free upgrade</div>${upgrade.name}<br><em>+${upgrade.gain}% overall speed</em></div></div>`
+  }
+  if(gift)notice(gift,upgrade?4200:3600)
   hud();save()
   if(s.sold===TOTAL){scene.hideTool?.();shine();finish()}
 }
@@ -208,10 +240,10 @@ function tick(now){
   const dt=Math.min(.25,(now-last)/1000)
   last=now
   if(!panel.open&&!document.hidden&&s.sold<TOTAL){
-    const oldBoost=Math.ceil(s.boost)
+    const oldBoost=Math.ceil(s.boost),oldWork=Math.floor(s.work)
     const sale=advance(s,dt)
     if(sale)sold(sale)
-    if(oldBoost!==Math.ceil(s.boost))hud()
+    if(oldBoost!==Math.ceil(s.boost)||(s.work>=FREE_AFTER-60&&oldWork!==Math.floor(s.work)))hud()
     if(cooldown){
       cooldown=Math.max(0,cooldown-dt)
       if(!cooldown){
@@ -290,7 +322,7 @@ function shop(tab=0,previous=0){
   const step=next<rigs.length?`<div class="item next"><div><div class="label">Next tool</div><h3>${rigs[next]}</h3>
     <p>${next===AUTO?'Unlock auto-sort':next===VAC?'Collect hands-free':'Collect '+fmt(gear({...initial(),rig:next}).batch)+' per grab'}</p></div>
     <button data-buy="3" class="buy blue" ${available(s,3)?'':'disabled'}>$${fmt(price(s,3))}</button></div>
-    <p class="center">${done?'Your next tool is unlocked.':'Max all three gear upgrades for the next tool.'}</p>`:'<p class="center">Final tool equipped</p>'
+    <p class="center">${done?'Your next tool is unlocked.':'Max all three gear upgrades for the next tool.'}</p>`:`<p class="center">Final tool equipped${s.overdrive?' · Overdrive '+s.overdrive:''}</p>`
   const speed=throughput(s),unsold=TOTAL-s.sold
   const faster=previous&&speed>previous
   const forecast=`<section id="forecast">
@@ -302,7 +334,7 @@ function shop(tab=0,previous=0){
     <div><div class="label">Next collector bonus</div><h3>${editions[upcoming.edition]} ${upcoming.name}</h3>
     <p><em>+${money(bonus(s,upcoming))}</em> after ${fmt(upcoming.at-s.sold)} more pieces</p></div></div>`:''
   const details=[
-    forecast+rows+step+`<p class="center">${g.vac?'Vacuum and auto-sort active':g.auto?'Auto-sort active · Hands-free vacuum at tool 6':'Auto-sort at tool 3 · Hands-free vacuum at tool 6'}</p>`,
+    forecast+rows+step+`<p class="center">${s.work>=FREE_AFTER-60?freeLabel()+'<br>':''}${g.vac?'Vacuum and auto-sort active':g.auto?'Auto-sort active · Hands-free vacuum at tool 6':'Auto-sort at tool 3 · Hands-free vacuum at tool 6'}</p>`,
     `<div class="summary">Full tray <em>${money(value({...s,tray:g.capacity}))}</em></div>`+groups[1].map(perkRow).join('')+preview,
     `<div class="summary">Manual speed <em>${rate(speed/baseline)}× starting pace</em></div>`+groups[2].map(perkRow).join('')
   ]
@@ -362,6 +394,7 @@ function settings(){
     <h3>How to play</h3>
     <p>Hold or drag over the pile to fill your tray. Grab a sparkle for ${perkValue(s,9)} seconds of faster collecting. Sort &amp; Sell pays ${perkText(4,perkValue(s,4))} per piece, plus any full-tray and collector bonuses.</p>
     <p>Use Gear to increase carrying capacity, pickup size and sorting speed. Sales and Boosts improve every tool. Auto-sort sells full trays. Vacuums keep gathering while you play. Hold to speed them up.</p>
+    <p>Work for four minutes without an upgrade and your next sale fits a free one. It improves your lowest gear level, unlocks the next tool when all three are maxed, or adds Overdrive to a fully upgraded Quantum vacuum. Each upgrade restarts the timer.</p>
     <p>Workshop estimates assume continuous collecting, immediate sales and no temporary boosts or future upgrades. Each tray upgrade also cuts handling time.</p>
     <p>On a keyboard, hold Space to pick up and press S to sell.</p>
     <h3>Play offline</h3>

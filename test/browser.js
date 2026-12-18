@@ -38,9 +38,9 @@ try{
    function sample(t){window.frameSamples.push(t);if(window.frameSamples.length<900)requestAnimationFrame(sample)}
    requestAnimationFrame(sample)
  })
- await page.touchscreen.tap(191,390)
+ await page.touchscreen.tap(195,554)
  await wait(()=>document.querySelector('#left').textContent==='19,999,999,998')
- await page.mouse.move(178,378);await page.mouse.down()
+ await page.mouse.move(195,554);await page.mouse.down()
  await wait(()=>document.querySelector('#count').textContent.startsWith('20 /'))
  await page.mouse.up()
  console.log('First tray timing',await page.evaluate(()=>{
@@ -67,7 +67,7 @@ try{
  await page.reload()
  await wait(()=>document.getElementById('money').textContent==='$8')
  console.log('Offline resume OK')
- await page.mouse.move(178,378);await page.mouse.down()
+ await page.mouse.move(195,554);await page.mouse.down()
  await wait(()=>document.querySelector('#count').textContent.startsWith('20 /'))
  await page.mouse.up()
  await click('sell')
@@ -75,15 +75,30 @@ try{
  await click('upgrades');await buy(1);await tab(1);await buy(4)
  await click('close')
  await wait(()=>document.querySelector('#count').textContent==='0 / 26'&&document.querySelector('#pace').textContent.includes('$1.10'))
- await page.touchscreen.tap(191,390)
+ await page.touchscreen.tap(195,554)
  await wait(()=>document.querySelector('#sale').innerText.includes('$3.30'))
  await click('sell')
  await wait(()=>document.querySelector('#money').textContent==='$24.30')
  console.log('Carry capacity, set discovery and per-piece price OK')
  offline=false;if(process.env.URL)await context.setOffline(false);await page.waitForTimeout(1800)
  await page.evaluate(()=>{
+   const key='twenty-billion-lego-v1'
+   const save=JSON.parse(localStorage.getItem(key))
+   localStorage.setItem(key,JSON.stringify({...save,money:0,tray:20,work:239,mods:[0,0,0],perks:save.perks.map(()=>0)}))
+ })
+ await page.reload()
+ await wait(()=>document.querySelector('#count').textContent.startsWith('20 /'))
+ await click('sell')
+ await wait(()=>document.querySelector('#message').textContent.includes('on next sale'))
+ await wait(()=>document.querySelector('#notice').textContent.includes('Free upgrade'))
+ await shot('award')
+ assert.equal(await page.textContent('#money'),'$20')
+ assert.match(await page.textContent('#pace'),/^3 per grab/)
+ console.log('Saved timer, free gear and payout OK')
+ await page.evaluate(()=>{
     const key='twenty-billion-lego-v1'
     const save=JSON.parse(localStorage.getItem(key))
+    delete save.work;delete save.overdrive;delete save.workingUntil
     localStorage.setItem(key,JSON.stringify({...save,money:2012023000,sold:19875000000,tray:0,rig:14,mods:[3,3,3]}))
  })
  await page.reload()

@@ -2,6 +2,7 @@ export const TOTAL=20_000_000_000
 export const rigs=['Bare hands','Grip gloves','Brick scoop','Wide shovel','Intake rake','Hand vacuum','Shop vacuum','Cyclone vacuum','Turbo vacuum','Conveyor vacuum','Industrial vacuum','Vortex vacuum','Mega vacuum','Fusion vacuum','Quantum vacuum']
 export const branches=['Pickup','Carry capacity','Sorter']
 export const AUTO=2, VAC=5
+export const FREE_AFTER=4*60
 export const editions=['Classic','Chrome','Gold']
 export const names=['Red Racer','Pine Cabin','Moon Rocket','Harbor Tug','Sky Hopper','Fort Ember','Desert Bloom','Night Express','Sea Beacon','Retro Arcade','Rescue Copter','Polar Penguin','Dragon Peak','Grand Piano','Orbital Rover']
 // Permanent upgrades carry across tools. Costs follow inventory milestones, not
@@ -22,7 +23,7 @@ export function perkValue(s,i){
   const p=perks[i-4]
   return p.base+level(s,i)*p.step
 }
-export const initial=()=>({money:0,sold:0,tray:0,rig:0,mods:[0,0,0],perks:perks.map(()=>0),sort:0,elapsed:0,boost:0,muted:false,motion:true,haptics:true})
+export const initial=()=>({money:0,sold:0,tray:0,rig:0,mods:[0,0,0],perks:perks.map(()=>0),sort:0,elapsed:0,work:0,workingUntil:0,overdrive:0,boost:0,muted:false,motion:true,haptics:true})
 const scale=r=>2.865**r
 const costs=[55,200,355,500,655,760,845,906,960,985,998,1008,1024,1040,1050]
 const inflation=t=>1+t*.07
@@ -46,20 +47,43 @@ export function available(s,i){
 export function buy(s,i){
   if(!available(s,i))return false
   s.money=Math.round(100*(s.money-price(s,i)))/100
+  install(s,i)
+  return true
+}
+function install(s,i){
+  s.work=0
   if(i>=4)s.perks[i-4]++
   else if(i===3){
     s.rig++;s.mods=[0,0,0]
   }else s.mods[i]++
-  return true
+}
+// Pick an improvement to the least developed part of the current tool.
+// Completing the tool makes its successor the next free upgrade.
+export function nextFree(s){
+  const rank=Math.min(...s.mods)
+  if(rank<3)return s.mods.indexOf(rank)
+  return s.rig<rigs.length-1?3:-1
+}
+function freeUpgrade(s){
+  const i=nextFree(s)
+  const before=throughput(s)
+  if(i===-1){
+    s.overdrive++
+    s.work=0
+  }else install(s,i)
+  const name=i===-1?'Overdrive '+s.overdrive:i===3?rigs[s.rig]:branches[i]+' '+s.mods[i]+'/3'
+  return {name,gain:Math.round(100*(throughput(s)/before-1))}
 }
 export function gear(s){
   const f=scale(s.rig)
+  const speed=1+(s.overdrive||0)*.15
   const [a,b,c]=s.mods
+  const interval=.36-s.rig*.011
   return {batch:s.rig===0?2+a:Math.round(2*f*1.25**a),capacity:s.rig===0?[20,26,34,46][b]:Math.round(20*f*1.31**b),
-    rate:s.rig===0?[9,13,18,25][c]:Math.round(12*f*1.34**c),auto:s.rig>=AUTO,vac:s.rig>=VAC,
-    handling:1.04-.31*b,
-    period:(s.rig===0?.54-.045*a-.015*b:.36-s.rig*.011)*100/perkValue(s,7),
-    idle:(.96-(s.rig-VAC)*.057)*100/perkValue(s,11)}
+    rate:Math.round((s.rig===0?[9,13,18,25][c]:12*f*1.34**c)*speed),auto:s.rig>=AUTO,vac:s.rig>=VAC,
+    handling:(1.04-.31*b)/speed,
+    period:(s.rig===0?.54-.045*a-.015*b:interval)*100/perkValue(s,7)/speed,
+    idle:interval*1.75*100/perkValue(s,11)/speed}
 }
 export function remaining(s){return TOTAL-s.sold-s.tray}
 export function full(s){return s.tray>=gear(s).capacity||!remaining(s)}
@@ -67,6 +91,7 @@ export function collect(s){
   if(s.sort)return 0
   const g=gear(s)
   const n=Math.min(remaining(s),g.capacity-s.tray,Math.ceil(g.batch*(s.boost?perkValue(s,8)/100:1)))
+  if(n)s.workingUntil=s.elapsed+5
   s.tray+=n
   if(full(s)&&g.auto)startSort(s)
   return n
@@ -103,6 +128,10 @@ export function value(s){
 }
 export function advance(s,dt){
   if(s.sold===TOTAL)return
+  // Count continuous vacuum work, sorting and short pauses between grabs.
+  // Paused menus and hidden tabs never call advance.
+  const work=s.sort||s.rig>=VAC?dt:Math.min(dt,Math.max(0,s.workingUntil-s.elapsed))
+  s.work+=work
   s.elapsed+=dt;s.boost=Math.max(0,s.boost-dt)
   if(!s.sort)return
   s.sort=Math.max(0,s.sort-dt)
@@ -110,5 +139,6 @@ export function advance(s,dt){
   const found=sets.filter(item=>item.at>s.sold&&item.at<=s.sold+s.tray)
   const pieces=s.tray,earn=found.reduce((sum,item)=>sum+bonus(s,item),value(s))
   s.money=Math.round(100*(s.money+earn))/100;s.sold+=pieces;s.tray=0
-  return {found,earn,pieces}
+  const upgrade=s.work>=FREE_AFTER&&s.sold<TOTAL?freeUpgrade(s):null
+  return {found,earn,pieces,upgrade}
 }
