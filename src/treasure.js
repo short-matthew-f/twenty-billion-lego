@@ -69,7 +69,7 @@ export function treasure(canvas,renderer,geometry,cover){
     const item=peekingSet(state)
     const mask=item?.pattern?state.trace:state.exposed
     if(!item){arrow.hidden=layer.hidden=true;last='';return}
-    const w=canvas.clientWidth,h=canvas.clientHeight
+    const {clientWidth:w,clientHeight:h}=canvas.parentElement
     if(!w||!h)return
     const key=[item.id,mask,w,h,state.mode].join()
     if(last===key&&!force)return
