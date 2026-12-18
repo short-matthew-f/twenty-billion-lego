@@ -30,8 +30,8 @@ export function room(scene){
     scene.add(b);return b
   }
   const floor=floorTexture()
-  floor.wrapS=floor.wrapT=T.RepeatWrapping; floor.repeat.set(12,8)
-  box(0,-.1,1,72,.2,48,new T.MeshLambertMaterial({map:floor}),false)
+  floor.wrapS=floor.wrapT=T.RepeatWrapping; floor.repeat.set(12,16)
+  box(0,-.1,-23,72,.2,96,new T.MeshLambertMaterial({map:floor}),false)
   const steel='#314761',dark='#1a293f',edge='#51677e',yellow='#ffb322'
   const stripes=new T.MeshLambertMaterial({map:paint(128,1024,(c,w,h)=>{
     c.fillStyle='#202638';c.fillRect(0,0,w,h)
@@ -67,18 +67,32 @@ export function room(scene){
     box(x,y+h*.7,z+d/2,w*.28,.16,.045,dark)
     for(let i=-2;i<=2;i++)box(x+i*w*.18,y+h*.35,z+d/2,.055,h*.64,.06,color)
   }
-  box(0,7,-9,70,20,.8,steel,false)
-  for(let i=-30;i<=30;i++)box(i*.56,6,-8.49,.16,14,.15,'#405878',false)
-  for(let i=0;i<13;i++)box(0,5.52+i*.41,-7.95,18,.38,.3,'#526882',false)
-  box(0,5.23,-7.9,18,.19,.49,dark,false)
-  box(0,5.18,-7.61,18,.055,.05,edge,false)
+  // The loading door opens into a much longer warehouse.
+  box(0,7,-53,70,20,.8,steel,false)
+  const lamp=new T.MeshBasicMaterial({color:'#fff4ce'})
+  for(let i=0;i<9;i++){
+    const z=-8.4-i*5.5
+    box(0,11.9,z,40,.4,.6,dark,false)
+    for(const s of [-1,1]){
+      const x=s*(i?11.5:8.2)
+      box(x,5.86,z,.55,11.72,.55,steel,false)
+      box(x,4,z+.32,.5,8,.11,stripes,false)
+      box(s*6.4,10.65,z,3.8,.21,.53,lamp,false)
+      box(s*15,6,z,9,.3,4.9,edge,false)
+      for(const h of [1,4.2,7.4,10.6]){
+        box(s*16,h,z,8,.27,5.4,'#e08233',false)
+        box(s*16,h+1.52,z,7.4,2.56,5,i%2?steel:'#876342',false)
+      }
+    }
+  }
+  box(0,12.5,-31,46,.6,48,steel,false)
   for(const s of [-1,1]){
     const x=s*8.25
-    box(x,5,-7.4,.92,11,1,steel)
-    box(x,5,-6.85,.64,11,.24,dark)
-    box(x,2.5,-6.68,.58,5,.18,stripes)
+    box(x,6,-7.4,.92,12,1,steel)
+    box(x,6,-6.85,.64,12,.24,dark)
+    box(x,3.6,-6.68,.58,7.2,.18,stripes)
     box(x,.3,-6.74,.94,.6,.56,dark)
-    for(const k of [-1,1])box(x+.39*k,5,-6.9,.08,10,.12,edge)
+    for(const k of [-1,1])box(x+.39*k,6,-6.9,.08,12,.12,edge)
     // Storage racks and stacked inventory along both walls
     for(let bay=0;bay<3;bay++){
       const z=-5+bay*4.8
@@ -110,11 +124,11 @@ export function room(scene){
       carton(8.67,0,-1.57,1.97,1.6,2,-.16)
       carton(8.68,1.6,-1.62,1.69,1.43,1.7,.12)
     }
-    const lamp=new T.MeshBasicMaterial({color:'#fff4ce'})
-    box(s*5.75,7.59,-7.48,3.83,.47,.35,dark,false)
-    box(s*5.75,7.56,-7.28,3.43,.215,.1,lamp,false)
+    for(const dx of [-1.42,1.42])box(s*6.4+dx,10.45,-7.48,.065,3.7,.065,dark,false)
+    box(s*6.4,8.59,-7.48,3.83,.47,.35,dark,false)
+    box(s*6.4,8.55,-7.28,3.43,.215,.1,lamp,false)
     const bulb=new T.PointLight(0xffde9a,11,6)
-    bulb.position.set(s*5.75,7.48,-6.99);scene.add(bulb)
+    bulb.position.set(s*6.4,8.48,-6.99);scene.add(bulb)
   }
   const ambient=new T.HemisphereLight(0xfffaff,0xb8caff,1.78)
   scene.add(ambient)
@@ -126,5 +140,5 @@ export function room(scene){
   const rim=new T.DirectionalLight(0xd7eeff,1.54)
   rim.position.set(1,4,-6);scene.add(rim)
   scene.add(new T.AmbientLight(0xffe9df,.16))
-  scene.fog=new T.FogExp2(0x203452,.014)
+  scene.fog=new T.Fog(0x405c87,22,53)
 }

@@ -1,27 +1,53 @@
 export const TOTAL=20_000_000_000
 export const rigs=['Bare hands','Grip gloves','Brick scoop','Wide shovel','Intake rake','Hand vacuum','Shop vacuum','Cyclone vacuum','Turbo vacuum','Conveyor vacuum','Industrial vacuum','Vortex vacuum','Mega vacuum','Fusion vacuum','Quantum vacuum']
-export const branches=['Pickup','Tray','Sorter']
+export const branches=['Pickup','Carry capacity','Sorter']
 export const AUTO=2, VAC=5
 export const editions=['Classic','Chrome','Gold']
 export const names=['Red Racer','Pine Cabin','Moon Rocket','Harbor Tug','Sky Hopper','Fort Ember','Desert Bloom','Night Express','Sea Beacon','Retro Arcade','Rescue Copter','Polar Penguin','Dragon Peak','Grand Piano','Orbital Rover']
-export const initial=()=>({money:0,sold:0,tray:0,rig:0,mods:[0,0,0],sort:0,elapsed:0,boost:0,muted:false,motion:true,haptics:true})
+// Permanent upgrades carry across tools. Costs follow inventory milestones, not
+// the equipped tool, so players can save for later levels whenever they want.
+export const perks=[
+  {name:'Piece price',key:'price',base:100,step:10,tiers:[0,1,3,5,7,9,11,13],weight:1.15,info:'Every brick sold'},
+  {name:'Bulk orders',key:'bulk',base:0,step:3,tiers:[0,2,5,8,11,13],weight:.52,info:'Extra on full trays'},
+  {name:'Appraisal',key:'premium',base:0,step:25,tiers:[0,2,4,6,8,10,12,13],weight:.6,info:'Extra on collector sets'},
+  {name:'Quick hands',key:'speed',base:100,step:4,tiers:[0,2,4,6,9,12],weight:.72,info:'Faster manual grabs'},
+  {name:'Spark power',key:'power',base:175,step:15,tiers:[0,1,4,7,10,13],weight:.42,info:'Pieces per boosted grab'},
+  {name:'Spark time',key:'length',base:8,step:1,tiers:[0,2,5,8,11,13],weight:.42,info:'Longer pickup boosts'},
+  {name:'Spark reach',key:'reach',base:100,step:15,tiers:[0,3,6,9,12],weight:.26,info:'Wider sparkle radius'},
+  {name:'Vacuum motor',key:'motor',base:100,step:9,tiers:[5,6,8,10,12,13],weight:.65,info:'Faster hands-free pickup'}
+]
+export const options=Array.from({length:4+perks.length},(_,i)=>i)
+export function level(s,i){return s.perks?.[i-4]??0}
+export function perkValue(s,i){
+  const p=perks[i-4]
+  return p.base+level(s,i)*p.step
+}
+export const initial=()=>({money:0,sold:0,tray:0,rig:0,mods:[0,0,0],perks:perks.map(()=>0),sort:0,elapsed:0,boost:0,muted:false,motion:true,haptics:true})
 const scale=r=>2.865**r
 const costs=[55,200,355,500,655,760,845,906,960,985,998,1008,1024,1040,1050]
+const inflation=t=>1+t*.07
 export function price(s,i){
+  if(i>=4){
+    const p=perks[i-4],tier=p?.tiers[level(s,i)]
+    if(tier===undefined)return Infinity
+    if(i===4&&tier===0)return 18
+    return Math.round(scale(tier)*costs[tier]*inflation(tier)*p.weight)
+  }
   if(i===3&&s.rig===rigs.length-1||i!==3&&s.mods[i]===3)return Infinity
   if(!s.rig){
     if(i===3)return 310
     return [[12,65,155],[25,80,180],[40,105,205]][i][s.mods[i]]
   }
-  return Math.round(scale(s.rig)*(s.rig===14?.16:1)*costs[s.rig]*(i===3?2.9:[.72,1,1.33][s.mods[i]])*(i===0?1.1:1))
+  return Math.round(scale(s.rig)*inflation(s.rig)*([.78,.55,.05][s.rig-12]??.99)*costs[s.rig]*(i===3?2.9:[.72,1,1.33][s.mods[i]])*(i===0?1.1:1))
 }
 export function available(s,i){
-  return price(s,i)<=s.money&&(i!==3||s.mods.every(m=>m===3))
+  return (i!==11||s.rig>=VAC)&&price(s,i)<=s.money&&(i!==3||s.mods.every(m=>m===3))
 }
 export function buy(s,i){
   if(!available(s,i))return false
-  s.money-=price(s,i)
-  if(i===3){
+  s.money=Math.round(100*(s.money-price(s,i)))/100
+  if(i>=4)s.perks[i-4]++
+  else if(i===3){
     s.rig++;s.mods=[0,0,0]
   }else s.mods[i]++
   return true
@@ -29,21 +55,32 @@ export function buy(s,i){
 export function gear(s){
   const f=scale(s.rig)
   const [a,b,c]=s.mods
-  return {batch:s.rig===0?2+a:Math.round(2*f*1.25**a),capacity:Math.round(20*f*1.31**b),
-    rate:Math.round(12*f*1.34**c),auto:s.rig>=AUTO,vac:s.rig>=VAC,
-    period:.36-s.rig*.011, idle:.96-(s.rig-VAC)*.057}
+  return {batch:s.rig===0?2+a:Math.round(2*f*1.25**a),capacity:s.rig===0?[20,26,34,46][b]:Math.round(20*f*1.31**b),
+    rate:s.rig===0?[9,13,18,25][c]:Math.round(12*f*1.34**c),auto:s.rig>=AUTO,vac:s.rig>=VAC,
+    handling:1.04-.31*b,
+    period:(s.rig===0?.54-.045*a-.015*b:.36-s.rig*.011)*100/perkValue(s,7),
+    idle:(.96-(s.rig-VAC)*.057)*100/perkValue(s,11)}
 }
 export function remaining(s){return TOTAL-s.sold-s.tray}
 export function full(s){return s.tray>=gear(s).capacity||!remaining(s)}
 export function collect(s){
   if(s.sort)return 0
   const g=gear(s)
-  const n=Math.min(remaining(s),g.capacity-s.tray,Math.ceil(g.batch*(s.boost?1.75:1)))
+  const n=Math.min(remaining(s),g.capacity-s.tray,Math.ceil(g.batch*(s.boost?perkValue(s,8)/100:1)))
   s.tray+=n
   if(full(s)&&g.auto)startSort(s)
   return n
 }
-export function duration(s){return .23+s.tray/gear(s).rate}
+export function duration(s){
+  const g=gear(s)
+  return g.handling+s.tray/g.rate
+}
+// Sustained output with full trays, continuous input, immediate sales and no boosts.
+export function throughput(s){
+  const g=gear(s)
+  const fill=(Math.ceil(g.capacity/g.batch)-1)*g.period
+  return g.capacity/(fill+g.handling+g.capacity/g.rate)
+}
 export function startSort(s){
   if(!s.tray||s.sort)return false
   s.sort=duration(s)
@@ -57,6 +94,13 @@ for(let i=0;i<45;i++){
   const at=stage===0?[30,230,780][part]:Math.round(begin+(end-begin)*[.12,.48,.89][part])
   sets.push({at,bonus:Math.round((end-begin)*[.041,.057,.072][part]),name:names[i%15],edition:Math.floor(i/15),id:i})
 }
+export function bonus(s,item){
+  return Math.round(item.bonus*(100+perkValue(s,6))/100)
+}
+export function value(s){
+  const cents=s.tray*perkValue(s,4)
+  return Math.round(cents*(full(s)?100+perkValue(s,5):100)/100)/100
+}
 export function advance(s,dt){
   if(s.sold===TOTAL)return
   s.elapsed+=dt;s.boost=Math.max(0,s.boost-dt)
@@ -64,7 +108,7 @@ export function advance(s,dt){
   s.sort=Math.max(0,s.sort-dt)
   if(s.sort)return
   const found=sets.filter(item=>item.at>s.sold&&item.at<=s.sold+s.tray)
-  const pieces=s.tray,earn=found.reduce((sum,item)=>sum+item.bonus,pieces)
-  s.money+=earn;s.sold+=pieces;s.tray=0
+  const pieces=s.tray,earn=found.reduce((sum,item)=>sum+bonus(s,item),value(s))
+  s.money=Math.round(100*(s.money+earn))/100;s.sold+=pieces;s.tray=0
   return {found,earn,pieces}
 }

@@ -4,6 +4,14 @@
 
 Clear a storage unit with 20 billion bricks. Hold or drag to gather bricks, chase sparkles for short pickup boosts, then sort and sell your tray. Find 45 collector sets across three editions. Improve your pickup, tray and sorter to unlock the next tool. The third tool sorts automatically. From the sixth tool on, the vacuum also collects while the game is open.
 
+## Upgrades
+
+- **Gear** increases pickup size, carrying capacity and sorting speed. Bigger trays also reduce handling time. Max out these three to move to the next tool.
+- **Sales** raises the price per piece, adds a premium for full trays and improves collector bonuses.
+- **Boosts** improves manual pickup speed, the power, duration and reach of sparkles, and the hands-free vacuum speed.
+
+Sales and Boosts carry over to the next tool. The time shown for your gear estimates how long it would take to clear the remaining inventory without buying anything else, assuming continuous input, immediate full-tray sales and no sparkles. Each new gear purchase shows how much it cuts from that estimate.
+
 On a keyboard, hold Space with the play area focused and press S to sell. Progress saves in this browser on this device. Menus and background tabs pause the game.
 
 ## Install

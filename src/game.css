@@ -232,3 +232,51 @@ p:last-child{margin-bottom:0}
   #bin{width:25px}
   #count{font-size:13px}
 }
+#pace{color:#c1dcf7;white-space:nowrap;font:900 14px/1.15 Nunito;margin-top:6px}
+#pace span{color:#709ac5;margin:0 3px}
+#notice{top:calc(var(--top) + 135px)}
+#forecast{padding:11px 14px;background:#132b42;border-radius:14px;box-shadow:inset 0 0 0 1px #47789e}
+#forecast div{display:flex;justify-content:space-between;color:#e1f4ff;align-items:baseline;font-size:15px}
+#forecast strong{font:22px var(--font);color:var(--sun)}
+#forecast p,.item small{color:#7fe7bd;font:850 13px/1.2 Nunito;display:block;margin:4px 0 0}
+.item p{margin-bottom:0}
+@media(max-width:700px){
+  #pace{font-size:12px;margin-top:4px}
+  #notice{top:calc(var(--top) + 156px)}
+  #forecast strong{font-size:19px}
+  #forecast div{font-size:13px}
+  #forecast p,.item small{font-size:12px}
+}
+@media(max-height:540px){
+  #pace{display:none}
+  #notice{top:calc(var(--top) + 67px)}
+}
+#sale small{display:block;color:#fffed0;margin-top:3px;font:1000 15px/1 Nunito}
+.tabs{display:flex;gap:5px;background:#0e1b33;border-radius:14px;padding:4px;margin:0 0 12px}
+.tabs button{border-radius:11px;background:transparent;color:#bfd4f1;font:18px var(--font);flex:1;height:41px}
+.tabs button[aria-pressed=true]{background:linear-gradient(#408cff,#2061d3);color:white;box-shadow:inset 0 2px #ffffff44}
+.tabs .canBuy:after{content:'';display:inline-block;width:7px;height:7px;margin:0 0 3px 6px;background:#a2ff4e;border-radius:50%;box-shadow:0 0 6px #82eb3c99}
+.summary{display:flex;justify-content:space-between;align-items:center;padding:6px 3px;font-size:15px}
+.summary em{font:20px var(--font)}
+.perkIcon{width:44px;flex:none;text-align:center;display:grid;place-items:center}
+.perkIcon>svg:not(.art){width:32px;height:32px;color:#ffd840;stroke-width:2.5px}
+.item h3 small{display:inline;font-size:14px;color:#9dbde8}
+.item.gear h3{font-size:20px}
+.item.gear .dots{white-space:nowrap}
+@media(max-width:460px){
+  .item.gear h3,.item.perk h3{font-size:17px}
+  .tabs button{height:35px;font-size:16px}
+  .item.perk h3 small{font-size:12px}
+  .perkIcon{width:33px}
+  #sale small{font-size:12px}
+  .item.gear,.item.perk{padding:9px 7px}
+  .summary em{font-size:17px}
+}
+@media(max-width:370px){.perkIcon{display:none}}
+@media(max-height:540px){#sale small{font-size:11px;margin-top:0}}
+/* Keep the shop controls under the same fingertips across tabs. */
+dialog.shop{height:740px}
+dialog.shop .tabs{position:sticky;top:0;z-index:1;box-shadow:0 0 0 3px #263c5f}
+@media(max-width:460px){dialog.shop{height:714px}}
+@media(max-height:540px){dialog.shop .tabs{position:static;box-shadow:none}}
+@media(max-width:410px){#wallet.wide #money{font-size:14px}}

@@ -1,20 +1,20 @@
-import {TOTAL,initial,gear,collect,full,startSort,price,available,buy,advance,rigs,sets} from '../src/game.js'
+import {TOTAL,initial,gear,collect,full,startSort,price,available,buy,advance,rigs,sets,options,perkValue} from '../src/game.js'
 function simulate(active,sellDelay,shopping,boostRate){
   const s=initial()
   let nextShop=0,boost=0
   const stages=[]
   while(s.sold<TOTAL&&s.elapsed<200000){
     if(s.elapsed>=nextShop){
-      const choices=[0,1,2,3].filter(i=>available(s,i)).sort((a,b)=>price(s,a)-price(s,b))
+      const choices=options.filter(i=>available(s,i)).sort((a,b)=>price(s,a)-price(s,b))
       for(const i of choices)if(buy(s,i)&&i===3)stages.push([rigs[s.rig],Math.round(s.elapsed/60),s.sold])
       nextShop=s.elapsed+shopping
     }
-    if(s.elapsed>boost&&boostRate){s.boost=8;boost=s.elapsed+24/boostRate}
+    if(s.elapsed>boost&&boostRate){s.boost=perkValue(s,9);boost=s.elapsed+24/boostRate}
     const g=gear(s)
     if(!s.sort)collect(s)
     let t=g.vac?1/(active/g.period+(1-active)/g.idle):g.period/active
     if(!s.sort&&full(s)){advance(s,sellDelay);startSort(s)}
-    advance(s,Math.max(t,s.sort))
+    advance(s,s.sort||t)
   }
   if(active===.8)console.table(stages)
   return +(s.elapsed/3600).toFixed(2)

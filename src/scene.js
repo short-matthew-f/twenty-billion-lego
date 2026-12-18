@@ -1,6 +1,7 @@
 import * as T from 'three'
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js'
 import {mergeGeometries,mergeVertices} from 'three/addons/utils/BufferGeometryUtils.js'
+import {reserves} from './depth.js'
 import {room} from './room.js'
 import positions from './pile.json'
 
@@ -30,7 +31,7 @@ function shade(source){
       uniform vec2 frustum;
       varying vec2 v;
       vec3 positionAt(vec2 u){
-        float z=70./(70.-texture2D(depthMap,u).x*69.);
+        float z=105./(105.-texture2D(depthMap,u).x*104.);
         return vec3((u-.5)*frustum,-1.)*z;
       }
       void main(){
@@ -47,7 +48,7 @@ function shade(source){
         }
         vec3 col=texture2D(colorMap,v).rgb;
         col*=max(.155,1.-occ*.076);
-        col*=1.-smoothstep(21.,33.,-p.z)*.43;
+        col*=1.-smoothstep(24.,51.,-p.z)*.30;
         col*=1.-.77*dot(v-.5,v-.5);
         gl_FragColor=vec4(col,1.);
         #include <colorspace_fragment>
@@ -64,9 +65,10 @@ export function warehouse(canvas){
   const ctx=backdrop.getContext('2d',{alpha:false})
   renderer.shadowMap.enabled=true
   renderer.shadowMap.type=T.PCFShadowMap
-  const scene=new T.Scene(),camera=new T.PerspectiveCamera(34,1,1,70)
+  const scene=new T.Scene(),camera=new T.PerspectiveCamera(34,1,1,105)
   scene.background=new T.Color('#344665')
   room(scene)
+  const fillReserves=reserves(scene,palette)
   const source=new T.WebGLRenderTarget(1,1,{depthTexture:new T.DepthTexture(1,1),samples: 2})
   const post=new T.Scene(),ortho=new T.OrthographicCamera(-1,1,1,-1,0,1)
   const shader=shade(source)
@@ -144,15 +146,15 @@ export function warehouse(canvas){
     const aspect=width/height
     camera.aspect=aspect
     const portrait=T.MathUtils.clamp((1.25-aspect)/.82,0,1)
-    camera.position.set(0,8.85+portrait*2,21+portrait*2)
-    camera.fov=39+portrait*5
-    camera.lookAt(0,2.95,0);camera.updateProjectionMatrix();camera.updateMatrixWorld()
+    camera.position.set(0,14.7+portrait*.85,21+portrait*1.4)
+    camera.fov=41+portrait*4
+    camera.lookAt(0,4.72,0);camera.updateProjectionMatrix();camera.updateMatrixWorld()
     const f=2*Math.tan(camera.fov*Math.PI/360)
     shader.uniforms.frustum.value.set(f*aspect,f)
     render()
   }
   // Render only moving pieces while the much denser playfield stays cached.
-  const front=new T.Scene(),flying=[]
+  const front=new T.Scene(),flying=[],pool=[]
   const sun=new T.DirectionalLight(0xfff3dd,2.5)
   sun.position.set(-6,12,8)
   front.add(sun,new T.HemisphereLight(0xffffff,0xb7ccff,1.96))
@@ -175,11 +177,14 @@ export function warehouse(canvas){
   }
   function frame(now){
     for(let i=flying.length-1;i>=0;i--){
-      const {mesh,x,y,toX,toY,start,vac,spin}=flying[i]
+      const {mesh,x,y,toX,toY,start,vac,spin,arc,size}=flying[i]
+      mesh.visible=now>=start
+      if(!mesh.visible)continue
       const t=Math.max(0,(now-start)/(vac?275:480))
-      if(t>=1){front.remove(mesh);mesh.material.dispose();flying.splice(i,1);continue}
+      if(t>=1){front.remove(mesh);pool.push(mesh);flying.splice(i,1);continue}
       const u=vac?t*t:t*t*(3-2*t)
-      place(mesh,x+(toX-x)*u,y+(toY-y)*u-Math.sin(t*Math.PI)*(vac?27:93),44*(1-u*.88))
+      const bend=Math.sin(t*Math.PI)
+      place(mesh,x+(toX-x)*u+bend*arc,y+(toY-y)*u-bend*(vac?21:79+arc*.4),size*(1-u*.88))
       mesh.quaternion.copy(flying[i].initial);mesh.rotateY(spin*t*1.6);mesh.rotateX(t*1.27)
     }
     renderer.render(front,camera)
@@ -190,28 +195,34 @@ export function warehouse(canvas){
   canvas.addEventListener('webglcontextrestored',resize)
   return {
     update(progress){
-      const next=progress>=1?0:Math.max(18,Math.round(positions.length*(1-Math.floor(progress*36)/36)))
-      if(level!==next){level=next;if(width>1)render();return true}
+      // Preserve the sense of an immense reserve while the foreground thins.
+      const cleared=.4*Math.log1p(progress*1000000)/Math.log1p(1000000)+.6*progress
+      const step=Math.floor(cleared*40)
+      const next=progress>=1?0:Math.max(18,Math.round(positions.length*(1-step/40)))
+      if(level!==next){level=next;fillReserves(Math.max(0,1-step/34));if(width>1)render();return true}
     },
-    fly(b,x,y,toX,toY,vac){
+    fly(b,x,y,toX,toY,vac,offset,rig){
       if(!b)return
       if(vac){
         nozzle.visible=true
-        place(nozzle,toX,toY,38)
+        place(nozzle,toX,toY,34+(rig-5)*1.8)
         nozzle.rotation.set(-.25,-.28,-.54)
       }
-      const mesh=new T.Mesh(b.mesh.geometry,new T.MeshPhongMaterial({color:b.color,shininess:30}))
+      const mesh=pool.pop()||new T.Mesh(b.mesh.geometry,new T.MeshPhongMaterial({shininess:30}))
+      mesh.geometry=b.mesh.geometry
+      mesh.material.color.setHex(b.color)
       mesh.quaternion.copy(b.obj.quaternion)
       front.add(mesh)
-      flying.push({mesh,initial:mesh.quaternion.clone(),x,y,toX,toY,start:performance.now(),vac,spin:Math.random()>.5?1:-1})
+      flying.push({mesh,initial:mesh.quaternion.clone(),x,y,toX,toY,start:performance.now()+offset*(vac?84:116),arc:(offset-.45)*(vac?35:106),size:Math.max(19,39-rig*1.75),vac,spin:Math.random()>.5?1:-1})
       if(!animating){animating=true;requestAnimationFrame(frame)}
     },
     hideTool(){
       if(nozzle.visible){nozzle.visible=false;renderer.render(front,camera)}
     },
-    nearest(x,y){
+    nearest(x,y,exclude){
       let nearest,dist=Infinity
       for(const b of visible){
+        if(exclude?.has(b))continue
         const d=(x-b.x)**2+(y-b.y)**2+(9-b.obj.position.z)*60
         if(d<dist){nearest=b;dist=d}
       }

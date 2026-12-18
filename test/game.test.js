@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {TOTAL,initial,gear,collect,full,startSort,price,buy,advance,rigs,sets,remaining} from '../src/game.js'
+import {perks,options,available,value,throughput,TOTAL,initial,gear,collect,full,startSort,price,buy,advance,rigs,sets,remaining} from '../src/game.js'
 test('cash requires sorting, partial trays are allowed and bonuses pay once',()=>{
   const s=initial()
   assert.equal(collect(s),2)
@@ -54,4 +54,62 @@ test('the final tray auto-sorts exactly the remaining pieces',()=>{
 test('sets appear in order before the last sale',()=>{
   assert.equal(sets.length,45)
   sets.forEach((set,i)=>assert.ok(set.at<TOTAL&&set.at>(sets[i-1]?.at??0)&&set.bonus>0))
+})
+test('piece price, bulk orders and set appraisal stack with exact cents',()=>{
+  const s=initial()
+  s.money=500
+  for(const i of [4,5,6])assert.ok(buy(s,i))
+  s.tray=3
+  assert.equal(value(s),3.3)
+  s.tray=20
+  assert.equal(value(s),22.66)
+  startSort(s)
+  const before=s.money
+  assert.equal(advance(s,6).earn,22.66)
+  assert.equal(s.money,before+22.66)
+  s.tray=10
+  startSort(s)
+  assert.equal(advance(s,6).earn,11+45)
+})
+test('permanent upgrades survive a tool change and are capped',()=>{
+  const s=initial()
+  s.money=1e12
+  assert.equal(buy(s,11),false)
+  const before=gear(s)
+  for(let i=4;i<11;i++)assert.ok(buy(s,i))
+  assert.ok(gear(s).period<before.period)
+  s.mods=[3,3,3]
+  assert.ok(buy(s,3))
+  assert.deepEqual(s.perks,[1,1,1,1,1,1,1,0])
+  s.rig=5
+  const idle=gear(s).idle
+  for(let i=4;i<12;i++){
+    while(available(s,i))buy(s,i)
+    assert.equal(s.perks[i-4],perks[i-4].tiers.length)
+    assert.equal(buy(s,i),false)
+  }
+  assert.ok(gear(s).idle<idle)
+})
+test('every gear upgrade raises sustained output in every purchase order',()=>{
+  for(let rig=0;rig<15;rig++)for(let m=0;m<64;m++)for(const speed of [0,6]){
+    const s={...initial(),rig,mods:[m%4,(m>>2)%4,m>>4],money:1e12}
+    s.perks[3]=speed
+    for(let i=0;i<=3;i++){
+      const after=structuredClone(s)
+      if(buy(after,i))assert.ok(throughput(after)>throughput(s))
+    }
+  }
+})
+test('a complete run can purchase all gear and all permanent upgrades',()=>{
+  const s=initial()
+  for(let step=0;step<200000&&s.sold<TOTAL;step++){
+    for(const i of options)if(available(s,i))buy(s,i)
+    collect(s)
+    if(full(s))startSort(s)
+    advance(s,s.sort||gear(s).period)
+  }
+  assert.equal(s.sold,TOTAL)
+  assert.equal(s.rig,14)
+  assert.deepEqual(s.mods,[3,3,3])
+  assert.deepEqual(s.perks,perks.map(p=>p.tiers.length))
 })

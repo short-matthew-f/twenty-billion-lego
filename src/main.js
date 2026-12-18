@@ -1,8 +1,12 @@
 import {warehouse} from './scene.js'
 import {block,coin,tray,arrows,trophy,hand,model} from './art.js'
-import {TOTAL,initial,gear,collect,full,startSort,duration,price,available,buy,advance,rigs,sets,remaining,branches,editions,AUTO,VAC} from './game.js'
+import {perks,level,perkValue,options,bonus,value,TOTAL,initial,gear,collect,full,startSort,duration,price,available,buy,advance,rigs,sets,remaining,throughput,branches,editions,AUTO,VAC} from './game.js'
 import speaker from 'lucide-static/icons/volume-2.svg'
 import muted from 'lucide-static/icons/volume-x.svg'
+import timerIcon from 'lucide-static/icons/timer.svg'
+import magnet from 'lucide-static/icons/magnet.svg'
+import spark from 'lucide-static/icons/sparkles.svg'
+import motor from 'lucide-static/icons/fan.svg'
 import cog from 'lucide-static/icons/settings.svg'
 import close from 'lucide-static/icons/x.svg'
 
@@ -13,6 +17,14 @@ function fmt(n){
   if(n<10000)return exact(n)
   const i=Math.floor(Math.log10(n)/3)
   return Number((n/1000**i).toPrecision(3))+['','K','M','B'][i]
+}
+const money=n=>'$'+(n<10000&&!Number.isInteger(n)?n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}):fmt(n))
+const baseline=throughput(initial())
+function rate(n){return n<100?Number(n.toFixed(2)).toLocaleString('en-US'):fmt(Math.round(n))}
+function timeSpan(seconds){
+  const [unit,size]=[['year',31557600],['day',86400],['hour',3600],['minute',60],['second',1]].find(([,size])=>seconds>=size)||['second',1]
+  const count=Number((seconds/size).toPrecision(3))
+  return count+' '+unit+(count===1?'':'s')
 }
 const key='twenty-billion-lego-v1'
 let s=initial()
@@ -36,21 +48,26 @@ function shine(){
 function hud(){
   const g=gear(s)
   $('left').textContent=exact(remaining(s))
-  $('money').textContent='$'+fmt(s.money)
+  const bare=!s.rig&&!s.mods.some(Boolean)&&!s.perks.some(Boolean)
+  const pace=!s.sold?'1 billion trays':perkText(4,perkValue(s,4))+' per piece'
+  html('pace',s.sold===TOTAL?'All 20 billion sold':`<em>${fmt(g.batch)}</em> per grab <span>·</span> ${pace}`)
+  $('money').textContent=money(s.money)
+  $('wallet').classList.toggle('wide',$('money').textContent.length>7)
   html('sound',s.muted?muted:speaker)
   $('sound').setAttribute('aria-label',s.muted?'Enable sound':'Mute sound')
   html('count',fmt(s.tray)+' <span>/ '+fmt(g.capacity)+'</span>')
   $('bin').style.setProperty('--load',Math.min(1,s.tray/g.capacity*2))
   $('fill').style.width=s.tray/g.capacity*100+'%'
   $('sell').disabled=!s.tray||!!s.sort||s.sold===TOTAL
-  html('sale',s.sort?'Sorting…':s.sold===TOTAL?'Sold out':coin+'Sort &amp; Sell')
-  $('upgrades').classList.toggle('ready',[0,1,2,3].some(i=>available(s,i))&&s.sold!==TOTAL)
-  const text=s.sold===TOTAL?'Storage unit cleared!':s.sort?'':full(s)?'Tray full · <b>Sort &amp; Sell</b>':s.boost?'⚡ 1.75× pickup · '+Math.ceil(s.boost)+'s':!s.sold&&!s.tray?hand+'<span><b>Hold or drag</b> to collect bricks</span>':!s.sold?'Fill the tray or sell now':!s.rig&&!s.mods.some(Boolean)?'Spend your cash in <b>Upgrades</b>':g.vac?'Auto vacuum · Hold to speed up':''
+  const amount=s.tray?'<small>'+money(value(s))+(full(s)&&level(s,5)?' · Bulk':'')+'</small>':''
+  html('sale',s.sort?'Sorting…':s.sold===TOTAL?'Sold out':coin+'<span>Sort &amp; Sell'+amount+'</span>')
+  $('upgrades').classList.toggle('ready',options.some(i=>available(s,i))&&s.sold!==TOTAL)
+  const text=s.sold===TOTAL?'Storage unit cleared!':s.sort?'':full(s)?'Tray full · <b>Sort &amp; Sell</b>':s.boost?'⚡ '+perkValue(s,8)/100+'× pickup · '+Math.ceil(s.boost)+'s':!s.sold&&!s.tray?hand+'<span><b>Hold or drag</b> to collect bricks</span>':!s.sold?'<span>At 2 per grab, that’s <b>10 billion grabs</b></span>':bare&&s.money>=12?'Spend your cash in <b>Upgrades</b>':g.vac?'Auto vacuum · Hold to speed up':''
   const next=sets.find(item=>item.at>s.sold)
   const goal=next&&next.at-s.sold-s.tray<=g.capacity*3
   const tip=goal?'<span>'+next.name+' · <b>'+fmt(Math.max(0,next.at-s.sold))+'</b> to sort</span>':s.sold>0&&s.sold<200&&!cooldown?'Tap sparkles for a boost':''
   html('message',text||(!s.sort?tip:''))
-  if(scene.update(s.sold===TOTAL?1:.58*Math.log1p(s.sold/10000)/Math.log1p(TOTAL/10000)+.42*s.sold/TOTAL))shine()
+  if(scene.update(s.sold/TOTAL))shine()
   dirty=true
 }
 let cooldown=0
@@ -107,29 +124,34 @@ function pick(active){
   if(!active&&!g.vac||s.sort||full(s))return
   let x=active?pointer.x:rect.width*(.5+.2*Math.sin(s.elapsed*1.2))
   let y=active?pointer.y:rect.height*(.5+.093*Math.cos(s.elapsed*2))
-  const spark=active&&targets.some(([u,v])=>Math.hypot(x-u*rect.width,y-v*rect.height)<Math.max(37,rect.height*.064))
+  const spark=active&&targets.some(([u,v])=>Math.hypot(x-u*rect.width,y-v*rect.height)<Math.max(37,rect.height*.064)*perkValue(s,10)/100)
   if(spark&&!cooldown&&!s.boost){
-    s.boost=8;cooldown=24;shine();burst(x,y+rect.top);chime(800)
+    s.boost=perkValue(s,9);cooldown=24;shine();burst(x,y+rect.top);chime(800)
   }
   const n=collect(s)
   if(!n)return
   const trayRect=$('bin').getBoundingClientRect()
   const tx=trayRect.left+trayRect.width/2,ty=trayRect.top+trayRect.height/2-rect.top
   if(s.motion){
-    const count=g.vac?3:s.rig>=2?2:1
+    // One visible brick per piece at first, then a growing stream of samples.
+    const count=Math.min(n,6+Math.floor(s.rig*.65))
+    const radius=Math.min(rect.width*.39,38+s.rig*8+s.mods[0]*6)
+    const selected=new Set()
     for(let i=0;i<count;i++){
-      const px=x+(g.vac||i?(Math.random()-.5)*145:0)
-      const py=y+(g.vac?55+Math.random()*60:i?Math.random()*36:0)
-      const b=scene.nearest(px,py)
-      if(scene.fly)scene.fly(b,b?.x??px,b?.y??py,g.vac?x:tx,g.vac?y:ty,g.vac)
-      else float(block(),px,py+rect.top,tx-px,ty-py)
+      const a=i*2.4+s.elapsed
+      const r=i===0&&!g.vac?0:radius*(.6+.4*i/count)
+      const px=x+r*Math.cos(a),py=y+r*Math.sin(a)+(g.vac?55:0)
+      const b=scene.nearest(px,py,selected)
+      if(b)selected.add(b)
+      if(scene.fly)scene.fly(b,b?.x??px,b?.y??py,g.vac?x:tx,g.vac?y:ty,g.vac,i/count,s.rig)
+      else if(i<4)float(block(),px,py+rect.top,tx-px,ty-py)
     }
     float('+'+fmt(n),x+12,y+rect.top-25,12,-66,s.boost?'#ffe252':'#fff')
     pop('bin')
   }
   if(active){
     sound(510+Math.random()*180,.065,0,.048,'triangle')
-    sound(1020+Math.random()*250,.044,.026,.024,'triangle')
+    for(let i=1;i<Math.min(5,n);i++)sound(825+i*145,.051,i*.039,.025,'triangle')
   }
   if(full(s)&&!g.auto){buzz(12);pop('sell');sound(920,.16,.09)}
   untilPickup=active?g.period:g.idle
@@ -166,14 +188,15 @@ $('sell').onclick=()=>{
   if(startSort(s)){sound(355,.15);buzz(8);hud();save()}
 }
 function sold({found,earn}){
+  untilPickup=0
   if(pointer||!gear(s).vac||found.length)chime(found.length?720:480)
   pop('wallet')
   const rect=$('sell').getBoundingClientRect()
-  float('+$'+fmt(earn),rect.left+rect.width/2,rect.top,0,-92,'#ffdd42',1050)
+  float('+'+money(earn),rect.left+rect.width/2,rect.top,0,-92,'#ffdd42',1050)
   if(found.length){
     const item=found.at(-1)
     $('sets').classList.add('ready')
-    notice(`<div class="gift">${model(item)}<div><div class="label">Collector set sold</div>${editions[item.edition]} ${item.name}<br><em>+$${fmt(item.bonus)} bonus</em></div></div>`,3600)
+    notice(`<div class="gift">${model(item)}<div><div class="label">Collector set sold</div>${editions[item.edition]} ${item.name}<br><em>+$${fmt(bonus(s,item))} bonus</em></div></div>`,3600)
     burst(play.clientWidth/2,play.clientHeight*.33)
     buzz([15,50,18])
   }
@@ -213,6 +236,7 @@ requestAnimationFrame(tick)
 
 function openPanel(title,content){
   release()
+  panel.classList.toggle('shop',title==='Upgrades')
   $('panelTitle').textContent=title
   $('content').innerHTML=content
   if(!panel.open){panel.showModal();$('content').scrollTop=0}
@@ -221,17 +245,38 @@ $('close').onclick=()=>panel.close()
 panel.onclose=()=>{save();last=performance.now()}
 panel.onclick=e=>{if(e.target===panel&&!(e.clientX>=panel.offsetLeft&&e.clientX<=panel.offsetLeft+panel.offsetWidth&&e.clientY>=panel.offsetTop&&e.clientY<=panel.offsetTop+panel.offsetHeight))panel.close()}
 function stats(g){return [g.batch,g.capacity,g.rate]}
-function shop(){
+function perkText(i,n){
+  if(i===4)return '$'+(n/100).toFixed(2)
+  if(i===8)return n/100+'×'
+  if(i===9)return n+'s'
+  return (i===5||i===6?'+':'')+n+'%'
+}
+const categories=['Gear','Sales','Boosts']
+const groups=[[0,1,2,3],[4,5,6],[7,8,9,10,11]]
+const icons=[coin,tray,trophy,hand,spark,timerIcon,magnet,motor]
+function perkRow(i){
+  const p=perks[i-4],n=level(s,i),v=perkValue(s,i)
+  const max=n===p.tiers.length
+  const locked=i===11&&s.rig<VAC
+  return `<div class="item perk"><div class="perkIcon">${icons[i-4]}</div>
+    <div><h3>${p.name} <small>${n}/${p.tiers.length}</small></h3>
+      <p>${p.info}</p><small>${perkText(i,v)}${max?'':' → '+perkText(i,v+p.step)}</small></div>
+    <button data-buy="${i}" class="buy green" ${available(s,i)?'':'disabled'}>${max?'Max':locked?'Tool 6':money(price(s,i))}</button></div>`
+}
+function shop(tab=0,previous=0){
+  const tabs=categories.map((name,k)=>`<button data-tab="${k}" aria-pressed="${tab===k}" class="${groups[k].some(i=>available(s,i))?'canBuy':''}">${name}</button>`).join('')
   const g=gear(s),next=s.rig+1
   const rows=branches.map((name,i)=>{
     const cost=price(s,i),level=s.mods[i]
     const after={...s,mods:[...s.mods]}
     after.mods[i]++
+    const gain=level===3?'':Math.round(100*(throughput(after)/throughput(s)-1))
     const jump=level===3?'':' → '+fmt(stats(gear(after))[i])
-    return `<div class="item">
+    return `<div class="item gear">
       ${[hand,tray,arrows][i]}
       <div><h3>${name} <span class="dots">${'●'.repeat(level)}<span>${'●'.repeat(3-level)}</span></span></h3>
-      <p>${fmt(stats(g)[i])}${jump} ${['per grab','capacity','/ sec'][i]}</p></div>
+      <p>${fmt(stats(g)[i])}${jump} ${['per grab','pieces','/ sec'][i]}</p>
+      ${gain?`<small>+${gain}% overall speed</small>`:''}</div>
       <button class="buy green" data-buy="${i}" ${available(s,i)?'':'disabled'}>${level===3?'Max':'$'+fmt(cost)}</button>
     </div>`
   }).join('')
@@ -239,24 +284,44 @@ function shop(){
   const step=next<rigs.length?`<div class="item next"><div><div class="label">Next tool</div><h3>${rigs[next]}</h3>
     <p>${next===AUTO?'Unlock auto-sort':next===VAC?'Collect hands-free':'Collect '+fmt(gear({...initial(),rig:next}).batch)+' per grab'}</p></div>
     <button data-buy="3" class="buy blue" ${available(s,3)?'':'disabled'}>$${fmt(price(s,3))}</button></div>
-    <p class="center">${done?'Your next tool is unlocked.':'Max all three upgrades to unlock this tool.'}</p>`:'<p class="center">Final tool equipped</p>'
-  openPanel('Upgrades',`<div class="row"><div><div class="label">Tool ${s.rig+1} of ${rigs.length}</div><h3>${rigs[s.rig]}</h3></div><em class="stat" title="$${exact(s.money)}">$${fmt(s.money)}</em></div>${rows}${step}
-    <p class="center">${g.vac?'Vacuum and auto-sort active':g.auto?'Auto-sort active · Hands-free vacuum at tool 6':'Auto-sort at tool 3 · Hands-free vacuum at tool 6'}</p>`)
+    <p class="center">${done?'Your next tool is unlocked.':'Max all three gear upgrades for the next tool.'}</p>`:'<p class="center">Final tool equipped</p>'
+  const speed=throughput(s),unsold=TOTAL-s.sold
+  const faster=previous&&speed>previous
+  const forecast=`<section id="forecast">
+    <div>${rate(speed)} sold/sec <strong>${timeSpan(unsold/speed)}</strong></div>
+    ${faster?`<p>${Math.round((speed/previous-1)*100)}% faster · ${timeSpan(unsold/previous-unsold/speed)} saved</p>`:'<p>Time to clear with no more upgrades</p>'}
+  </section>`
+  const upcoming=sets.find(t=>t.at>s.sold)
+  const preview=upcoming?`<div class="item featured">${model(upcoming)}
+    <div><div class="label">Next collector bonus</div><h3>${editions[upcoming.edition]} ${upcoming.name}</h3>
+    <p><em>+${money(bonus(s,upcoming))}</em> after ${fmt(upcoming.at-s.sold)} more pieces</p></div></div>`:''
+  const details=[
+    forecast+rows+step+`<p class="center">${g.vac?'Vacuum and auto-sort active':g.auto?'Auto-sort active · Hands-free vacuum at tool 6':'Auto-sort at tool 3 · Hands-free vacuum at tool 6'}</p>`,
+    `<div class="summary">Full tray <em>${money(value({...s,tray:g.capacity}))}</em></div>`+groups[1].map(perkRow).join('')+preview,
+    `<div class="summary">Manual speed <em>${rate(speed/baseline)}× starting pace</em></div>`+groups[2].map(perkRow).join('')
+  ]
+  openPanel('Upgrades',`<div class="row"><div><div class="label">Tool ${s.rig+1} of ${rigs.length}</div><h3>${rigs[s.rig]}</h3></div><em class="stat" title="${money(s.money)}">${money(s.money)}</em></div>
+    <div class="tabs">${tabs}</div>${details[tab]}
+    ${tab?'<p class="center">These upgrades stay with you across all tools.</p>':''}`)
+  for(const btn of panel.querySelectorAll('[data-tab]'))btn.onclick=()=>{shop(Number(btn.dataset.tab));$('content').scrollTop=0}
   for(const btn of panel.querySelectorAll('[data-buy]')){
     btn.onclick=()=>{
       const i=Number(btn.dataset.buy)
+      const previous=throughput(s)
+      const oldDuration=duration(s)
       if(!buy(s,i))return
+      if(s.sort)s.sort*=Math.min(1,duration(s)/oldDuration)
       if(s.rig>=AUTO&&full(s))startSort(s)
       chime(620);buzz(12);hud();save()
-      shop()
-      if(i<3)popRow(i)
+      shop(tab,previous)
+      if(s.motion){
+        const row=panel.querySelector('[data-buy="'+i+'"]')?.closest('.item')
+        row?.animate([{background:'#2a765c'},{background:'#0e1b33'}],{duration:450})
+      }
     }
   }
 }
-function popRow(i){
-  if(s.motion)panel.querySelectorAll('.item')[i].animate([{background:'#2a765c'},{background:'#0e1b33'}],{duration:450})
-}
-$('upgrades').onclick=shop
+$('upgrades').onclick=()=>shop()
 function album(){
   $('sets').classList.remove('ready')
   const count=sets.filter(item=>item.at<=s.sold).length
@@ -266,7 +331,7 @@ function album(){
       <div class="track"><div style="width:${100*(s.sold-prev)/(item.at-prev)}%"></div></div></div></div>`:''
   openPanel('Collector sets',`<div class="row"><h3>${count} / ${sets.length} found</h3>${trophy}</div>
     ${headline}<p>Sorting reveals rare sets. Each one sells automatically for a cash bonus.</p>
-    ${editions.map((ed,k)=>`<h3 class="section">${ed} edition</h3><div class="album">${sets.slice(k*15,k*15+15).map(t=>`<div class="card ${t.at>s.sold?'locked':''}">${model(t)}${t.name}<br><em>+$${fmt(t.bonus)}</em></div>`).join('')}</div>`).join('')}`)
+    ${editions.map((ed,k)=>`<h3 class="section">${ed} edition</h3><div class="album">${sets.slice(k*15,k*15+15).map(t=>`<div class="card ${t.at>s.sold?'locked':''}">${model(t)}${t.name}<br><em>+$${fmt(bonus(s,t))}</em></div>`).join('')}</div>`).join('')}`)
 }
 $('sets').onclick=album
 function clock(){
@@ -289,8 +354,9 @@ function settings(){
     <p>${exact(s.sold)} pieces sold · $${exact(s.money)} available</p>
     <div class="options">${[['muted','Sound',!s.muted],['motion','Animation',s.motion],['haptics','Vibration',s.haptics]].map(([id,name,on])=>`<button data-toggle="${id}">${name}<em>${on?'On':'Off'}</em></button>`).join('')}</div>
     <h3>How to play</h3>
-    <p>Hold or drag over the pile to fill your tray. Grab a sparkle for 8 seconds of faster collecting. Sort &amp; Sell pays $1 per piece, plus collector bonuses.</p>
-    <p>Upgrade each tool to unlock the next one. Auto-sort sells full trays. Vacuums keep gathering while you play. Hold to speed them up.</p>
+    <p>Hold or drag over the pile to fill your tray. Grab a sparkle for ${perkValue(s,9)} seconds of faster collecting. Sort &amp; Sell pays ${perkText(4,perkValue(s,4))} per piece, plus any full-tray and collector bonuses.</p>
+    <p>Use Gear to increase carrying capacity, pickup size and sorting speed. Sales and Boosts improve every tool. Auto-sort sells full trays. Vacuums keep gathering while you play. Hold to speed them up.</p>
+    <p>Workshop estimates assume continuous collecting, immediate sales and no temporary boosts or future upgrades. Each tray upgrade also cuts handling time.</p>
     <p>On a keyboard, hold Space to pick up and press S to sell.</p>
     <h3>Play offline</h3>
     <p>${saveFailed?'Saving is unavailable in this browser.':'Progress saves on this device.'} To install, use Install app in your browser menu or Share → Add to Home Screen on iPhone. The game pauses in menus and in the background.</p>
