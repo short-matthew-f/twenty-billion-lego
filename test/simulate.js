@@ -1,4 +1,4 @@
-import {VAC,hunt,keepFind,TOTAL,initial,gear,collect,full,startSort,price,available,buy,advance,options,perkValue,sparkDelay} from '../src/game.js'
+import {pickupDelay,canCollect,gathered,VAC,hunt,keepFind,TOTAL,initial,gear,collect,full,startSort,price,available,buy,advance,options,perkValue,sparkDelay} from '../src/game.js'
 
 export const profiles=[
   {name:'Focused',active:1,sellDelay:.3,shopping:15,boostRate:.85},
@@ -11,7 +11,7 @@ export const profiles=[
 // one visit are a single event. Include both the opening and the final stretch.
 export function simulate({active,sellDelay,shopping,boostRate,handsFree=false},strategy='all',mode=0){
   const s=initial(),gaps=[],stages=[]
-  let nextShop=0,boost=0,last=0,free=0,paid=0
+  let pickup=0,nextShop=0,boost=0,last=0,free=0,paid=0
   const choices=strategy==='gear'?[0,1,2,3]:strategy==='none'?[]:options
   function mark(){
     if(s.elapsed>last)gaps.push(s.elapsed-last)
@@ -32,13 +32,18 @@ export function simulate({active,sellDelay,shopping,boostRate,handsFree=false},s
     // follow the hint at different points in the search interval.
     const unattended=handsFree&&g.vac
     const search=item&&(mode===2||(item.pattern?!unattended:
-      s.sold+s.tray>=item.at-(unattended?1:active)*(item.at-item.buriedUntil)))
-    collect(s,search?{x:0,y:0}:null)
-    keepFind(s)
+      gathered(s)>=item.at-(unattended?1:active)*(item.at-item.buriedUntil)))
     const hold=g.vac&&handsFree?0:active
-    const interval=g.vac?1/(hold/g.period+(1-hold)/g.idle):g.period/hold
+    if(pickup<=0&&canCollect(s)){
+      const n=collect(s,search?{x:0,y:0}:null)
+      keepFind(s)
+      const fast=pickupDelay(g,n),slow=pickupDelay(g,n,false)
+      pickup=g.vac?1/(hold/fast+(1-hold)/slow):fast/hold
+    }
     if(!s.sort&&full(s)){advance(s,sellDelay);startSort(s)}
-    const sale=advance(s,s.sort||interval)
+    const dt=Math.min(s.sort||Infinity,canCollect(s)?pickup:Infinity)
+    const sale=advance(s,dt)
+    pickup=Math.max(0,pickup-dt)
     if(sale?.upgrade){free++;mark()}
     if(s.rig!==previous)stages.push({rig:s.rig,minutes:Math.round(s.elapsed/60),sold:s.sold})
   }

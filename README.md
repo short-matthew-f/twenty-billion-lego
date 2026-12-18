@@ -2,7 +2,7 @@
 
 [Play the game](https://short-matthew-f.github.io/twenty-billion-lego/)
 
-Clear a storage unit with 20 billion bricks. Hold or drag to gather bricks, chase sparkles for short pickup boosts, then sort and sell your tray. Find 45 collector sets across three editions. Improve your pickup, tray and sorter to unlock the next tool. The third tool sorts automatically. From the sixth tool on, the vacuum also collects while the game is open.
+Clear a storage unit with 20 billion bricks. Hold or drag to gather bricks, chase sparkles for short pickup boosts, then sort and sell your tray. Find 45 collector sets across three editions. Improve your pickup, tray and sorter to unlock the next tool. The Brick scoop (tool 3) includes a second tray and an automatic sorter. Keep holding to fill one tray while the other sorts. If both fill up, the next tray queues and collecting resumes automatically when the first one sells. From the sixth tool on, the vacuum also collects while the game is open.
 
 Keep picking in the same spot to carve a hollow. A few loose pieces tumble back, but the hollow stays after a sale and is saved with your run. Sweep across the pile to cut a wider path. As the whole pile drops, loose bricks soften older marks. The first broad change comes after roughly 230 pieces sold.
 
@@ -18,7 +18,7 @@ On a keyboard, press V to switch views. Walk with WASD, turn and look with the a
 
 Look for a piece of a model peeking out beneath a gold arrow. Hold over it or dig around its edges to uncover more. The first set is near the centre of the pile. Each later set is deeper and has its own position. Check Sets for your current discovery and the distance to the next layer.
 
-A freed model lifts above the pile. Your next tray sale pays the bonus and adds the model to your album. Digging elsewhere can expose the first glimpse, but you have to clear the model itself to earn the bonus. Sell trays as needed during the hunt. The game saves which parts you uncovered between sales, screen rotations and sessions.
+A freed model lifts above the pile. The sale of the tray that freed it pays the bonus and adds the model to your album. Digging elsewhere can expose the first glimpse, but you have to clear the model itself to earn the bonus. Sell trays as needed during the hunt. The game saves which parts you uncovered between sales, screen rotations and sessions.
 
 The hands-free vacuum steers toward reachable sets when you release it. Holding Space also targets them. Finish each set before looking for the next one. You can clear the unit with an incomplete album. Older saves keep all sets already paid for.
 

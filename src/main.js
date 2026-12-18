@@ -1,13 +1,13 @@
 import {navigation} from './navigation.js'
 import {finds,chapter,chapters,canOpen,depthFor,modes} from './expedition.js'
-import {hunt,keepFind,sweep,ROLLER,excavate} from './game.js'
+import {canCollect,gathered,pickupDelay,hunt,keepFind,sweep,ROLLER,excavate} from './game.js'
 import {showroom} from './showroom.js'
 import wideIcon from 'lucide-static/icons/move-horizontal.svg'
 import deepIcon from 'lucide-static/icons/arrow-down.svg'
 import scanIcon from 'lucide-static/icons/scan-line.svg'
 import {warehouse} from './scene.js'
 import {block,coin,tray,arrows,trophy,hand,model,shoes,inspector,pizza} from './art.js'
-import {loadGame,reachable,peekingSet,site,uncovered,clearedSet,FREE_AFTER,nextFree,sparkDelay,perks,level,perkValue,options,bonus,value,TOTAL,initial,gear,collect,full,startSort,duration,price,available,buy,advance,rigs,sets,remaining,throughput,branches,editions,AUTO,VAC} from './game.js'
+import {loadGame,reachable,peekingSet,site,uncovered,clearedSet,FREE_AFTER,nextFree,sparkDelay,perks,level,perkValue,options,bonus,value,sortValue,TOTAL,initial,gear,collect,full,startSort,duration,price,available,buy,advance,rigs,sets,remaining,throughput,branches,editions,AUTO,VAC} from './game.js'
 import speaker from 'lucide-static/icons/volume-2.svg'
 import muted from 'lucide-static/icons/volume-x.svg'
 import timerIcon from 'lucide-static/icons/timer.svg'
@@ -106,29 +106,36 @@ function hud(){
   $('wallet').classList.toggle('wide',$('money').textContent.length>7)
   html('sound',s.muted?muted:speaker)
   $('sound').setAttribute('aria-label',s.muted?'Enable sound':'Mute sound')
-  html('count',fmt(s.tray)+' <span>/ '+fmt(g.capacity)+'</span>')
-  $('bin').style.setProperty('--load',Math.min(1,s.tray/g.capacity*2))
-  $('fill').style.width=s.tray/g.capacity*100+'%'
+  const held=!g.auto&&s.job?s.job.pieces:s.tray
+  html('trayLabel',g.auto?'Tray '+s.trayId:'Tray')
+  $('storage').classList.toggle('second',s.trayId===2)
+  html('count',fmt(held)+' <span>/ '+fmt(g.capacity)+'</span>')
+  $('bin').style.setProperty('--load',Math.min(1,held/g.capacity*2))
+  $('fill').style.width=held/g.capacity*100+'%'
   $('sell').disabled=!s.tray||!!s.sort||s.sold===TOTAL
   const target=peekingSet(s),ready=clearedSet(s)
   const amount=s.tray?'<small>'+money(value(s)+(ready?bonus(s,ready):0))+(full(s)&&level(s,5)?' · Bulk':'')+'</small>':''
-  html('sale',s.sort?'Sorting…':s.sold===TOTAL?'Sold out':coin+'<span>Sort &amp; Sell'+amount+'</span>')
+  const sorting=s.job&&g.auto
+    ?`<span class="sorting">Sorting tray ${3-s.trayId}<small>${fmt(s.job.pieces)} pcs · ${money(sortValue(s))}</small></span>`
+    :'Sorting…'
+  html('sale',s.sort?sorting:s.sold===TOTAL?'Sold out':coin+'<span>Sort &amp; Sell'+amount+'</span>')
   $('upgrades').classList.toggle('ready',options.some(i=>available(s,i))&&s.sold!==TOTAL)
   $('modes').hidden=!g.vac||s.sold===TOTAL
   for(const b of $('modes').children)b.setAttribute('aria-pressed',String(+b.dataset.mode===s.mode))
   $('bay').hidden=!canOpen(s)||s.bayOpen
   let message=''
   if(s.sold===TOTAL)message=target?`<span>Final sweep · Dig out <b>${target.name}</b> ${Math.round(uncovered(s,target)*100)}%</span>`:'Storage unit cleared!'
+  else if(s.queued)message=remaining(s)?'Both trays full · Keep holding':'Last tray queued'
   else if(ready)message=`<span>${target.name} · <b>+${money(bonus(s,target))} on sale</b></span>`
   else if(full(s)&&!s.sort)message='Tray full · <b>Sort &amp; Sell</b>'
   else if(s.work>=FREE_AFTER-60)message=freeLabel()
   else if(target&&uncovered(s,target))message=`<span>Dig out <b>${target.name}</b> · ${Math.round(uncovered(s,target)*100)}%</span>`
   else if(target?.pattern)message='<span>Lost object · Dig under the <b>blue arrow</b></span>'
   else if(target)message='<span>Dig under the <b>gold arrow</b></span>'
-  else if(s.mode===2&&(sets[s.discovered]||finds[s.lost]))message='Next signal in '+fmt(Math.max(0,Math.min(depthFor(s,sets[s.discovered]),depthFor(s,finds[s.lost]))-s.sold-s.tray))+' pieces'
+  else if(s.mode===2&&(sets[s.discovered]||finds[s.lost]))message='Next signal in '+fmt(Math.max(0,Math.min(depthFor(s,sets[s.discovered]),depthFor(s,finds[s.lost]))-gathered(s)))+' pieces'
   else if(s.boost)message='⚡ '+perkValue(s,8)/100+'× pickup · '+Math.ceil(s.boost)+'s'
-  else if(scene.walking&&!s.sold&&!s.tray)message='Swipe to look · Hold to dig'
-  else if(!s.sold&&!s.tray)message=hand+'<span><b>Hold or drag</b> to collect bricks</span>'
+  else if(scene.walking&&!gathered(s))message='Swipe to look · Hold to dig'
+  else if(!gathered(s))message=hand+'<span><b>Hold or drag</b> to collect bricks</span>'
   else if(!s.sold)message='<span>At 2 per grab, that’s <b>10 billion grabs</b></span>'
   else if(bare&&s.money>=12)message='Spend your cash in <b>Upgrades</b>'
   else message=nextGoal()||(g.vac?'Auto vacuum · Hold to speed up':s.sold<200&&!cooldown?'Tap sparkles for a boost':'')
@@ -198,7 +205,7 @@ function celebrate(item,target){
 }
 function pick(active){
   const rect=play.getBoundingClientRect(),g=gear(s)
-  if(!active&&!g.vac||s.sort||full(s))return
+  if(!active&&!g.vac||!canCollect(s))return
   let x=active?pointer.x:rect.width*(.5+.2*Math.sin(s.elapsed*1.2))
   let y=active?pointer.y:rect.height*(.5+.093*Math.cos(s.elapsed*2))
   const item=hunt(s)||sets[s.discovered]
@@ -206,7 +213,7 @@ function pick(active){
   const seek=target&&hunt(s)&&!clearedSet(s)&&(pointer?.id==='key'||(!active&&(!item.pattern||s.mode===2)))
   const remote=seek&&target.hidden
   if(seek&&!remote){x=target.x;y=target.y}
-  if(scene.walking&&active&&!s.sort&&pointer?.id!=='key'){
+  if(scene.walking&&active&&pointer?.id!=='key'){
     const near=scene.nearest(x,y,true)
     const onTarget=target&&!target.hidden&&Math.hypot(x-target.x,y-target.y)<=target.size
     if(!onTarget&&(!near||Math.hypot(x-near.x,y-near.y)>Math.max(52,near.pixelSize))){
@@ -260,7 +267,7 @@ function pick(active){
     for(let i=1;i<Math.min(5,n);i++)sound(825+i*145,.051,i*.039,.025,'triangle')
   }
   if(full(s)&&!g.auto){buzz(12);pop('sell');sound(920,.16,.09)}
-  untilPickup=active?g.period:g.idle
+  untilPickup=pickupDelay(g,n,active)
   hud()
 }
 let sweepTimer
@@ -282,7 +289,7 @@ function startPick(x,y,id){
   pointer={x,y,id}
   if(s.sold===TOTAL)return finalSweep()
   if(full(s)&&!s.sort)pop('sell')
-  else if(!s.sort&&(untilPickup<=0||s.rig>=VAC&&untilPickup>gear(s).period))pick(true)
+  else if(canCollect(s)&&untilPickup<=0)pick(true)
   schedule()
 }
 let gesture,holdTimer
@@ -310,7 +317,7 @@ play.onpointermove=e=>{
   }
   if(pointer?.id===e.pointerId){
     pointer.x=e.clientX;pointer.y=e.clientY-play.getBoundingClientRect().top
-    if(s.sold<TOTAL&&s.rig>=ROLLER&&s.motion&&!s.sort)scene.moveTool?.(pointer.x,pointer.y,s.rig)
+    if(s.sold<TOTAL&&s.rig>=ROLLER&&s.motion&&canCollect(s))scene.moveTool?.(pointer.x,pointer.y,s.rig)
   }
 }
 play.onpointerup=e=>{
@@ -333,7 +340,7 @@ $('sell').onclick=()=>{
   schedule()
 }
 function sold({found,earn,upgrade},previous){
-  untilPickup=0
+  if(s.rig<AUTO)untilPickup=0
   if(pointer||!gear(s).vac||found.length||upgrade)chime(found.length||upgrade?720:480)
   pop('wallet')
   const rect=$('sell').getBoundingClientRect()
@@ -366,10 +373,9 @@ function sync(){
   last=now
   if(paused||s.sold===TOTAL)return
   const oldBoost=Math.ceil(s.boost),oldWork=Math.floor(s.work)
-  const sorting=!!s.sort
   const previous=chapter(s)
   const sale=advance(s,dt)
-  if(!sorting)untilPickup-=dt
+  untilPickup-=dt
   if(oldWork!==Math.floor(s.work)||oldBoost!==Math.ceil(s.boost))changed()
   if(cooldown){
     cooldown=Math.max(0,cooldown-dt)
@@ -396,7 +402,8 @@ function schedule(){
       const fraction=Math.max(0,1-s.sort/duration(s))
       sortBar=$('sortFill').animate([{transform:'scaleX('+fraction+')'},{transform:'scaleX(1)'}],{duration:s.sort*1000,fill:'forwards'})
     }
-  }else if((pointer||s.rig>=VAC)&&!full(s))delay=untilPickup
+  }
+  if((pointer||s.rig>=VAC)&&canCollect(s))delay=Math.min(delay,untilPickup)
   if(s.boost)delay=Math.min(delay,s.boost%1||1)
   if(cooldown)delay=Math.min(delay,cooldown)
   if(s.workingUntil>s.elapsed&&s.rig<VAC&&!s.sort)delay=Math.min(delay,s.workingUntil-s.elapsed)
@@ -405,7 +412,7 @@ function schedule(){
 }
 function tick(){
   sync()
-  if(!paused&&!s.sort&&untilPickup<=0&&(pointer||s.rig>=VAC)&&!full(s)){
+  if(!paused&&untilPickup<=0&&(pointer||s.rig>=VAC)&&canCollect(s)){
     // Carry timer jitter into the next grab, without catch-up bursts on resume.
     const late=Math.max(-.05,untilPickup)
     pick(!!pointer)
@@ -492,7 +499,7 @@ function shop(tab=0,previous=0){
   }).join('')
   const done=s.mods.every(n=>n===3)
   const step=next<rigs.length?`<div class="item next"><div><div class="label">Next tool</div><h3>${rigs[next]}</h3>
-    <p>${next===AUTO?'Unlock auto-sort':next===ROLLER?'Roll a wide path into a bin':next===VAC?'Hands-free · Wide, Deep &amp; Scan':'Collect '+fmt(gear({...initial(),rig:next}).batch)+' per grab'}</p></div>
+    <p>${next===AUTO?'Auto-sort + a second tray':next===ROLLER?'Roll a wide path into a bin':next===VAC?'Hands-free · Wide, Deep &amp; Scan':'Collect '+fmt(gear({...initial(),rig:next}).batch)+' per grab'}</p></div>
     <button data-buy="3" class="buy blue" ${available(s,3)?'':'disabled'}>$${fmt(price(s,3))}</button></div>
     <p class="center">${done?'Your next tool is unlocked.':'Max all three gear upgrades for the next tool.'}</p>`:`<p class="center">Final tool equipped${s.overdrive?' · Overdrive '+s.overdrive:''}</p>`
   const speed=throughput(s),unsold=TOTAL-s.sold
@@ -506,7 +513,7 @@ function shop(tab=0,previous=0){
     <div><div class="label">Next collector bonus</div><h3>${editions[upcoming.edition]} ${upcoming.name}</h3>
     <p><em>+${money(bonus(s,upcoming))}</em> when you uncover and sell it</p></div></div>`:''
   const details=[
-    forecast+rows+step+`<p class="center">${s.work>=FREE_AFTER-60?freeLabel()+'<br>':''}${g.vac?'Vacuum and auto-sort active':g.auto?'Auto-sort active · Hands-free vacuum at tool 6':'Auto-sort at tool 3 · Hands-free vacuum at tool 6'}</p>`,
+    forecast+rows+step+`<p class="center">${s.work>=FREE_AFTER-60?freeLabel()+'<br>':''}${g.auto?'Keep collecting while trays switch and sort automatically.':'Tool 3 adds a second tray and auto-sort.'} ${g.vac?'Hands-free vacuum active.':'Hands-free vacuum at tool 6.'}</p>`,
     `<div class="summary">Full tray <em>${money(value({...s,tray:g.capacity}))}</em></div>`+groups[1].map(perkRow).join('')+preview,
     `<div class="summary">Manual speed <em>${rate(speed/baseline)}× starting pace</em></div>`+groups[2].map(perkRow).join(''),
     `<div class="summary">Extras equipped <em>${groups[3].filter(i=>level(s,i)).length} / 3</em></div>`+groups[3].map(perkRow).join('')
@@ -550,7 +557,7 @@ function enterBay(){
 $('bay').onclick=enterBay
 function journal(){
   const next=finds[s.lost]
-  const depth=depthFor(s,next)-s.sold-s.tray
+  const depth=depthFor(s,next)-gathered(s)
   const hint=!next?'The forklift is ready.':depth>0&&!s.trace?`Next object in ${fmt(depth)} pieces.`:hunt(s)?.pattern?'Follow the blue arrow on the pile.':'Finish the current set to see the next object.'
   openPanel('Lost & found',`<div class="row"><button class="link" id="back">‹ Sets</button><em>${s.lost} / ${finds.length} recovered</em></div>
     <div class="summary">Bay 20 <em>${s.slides} landslides</em></div>
@@ -570,10 +577,10 @@ function album(){
   const item=sets[count],percent=Math.round(uncovered(s)*100)
   let hint=''
   if(s.sold===TOTAL)hint='Close this panel and dig in the final sweep'
-  else if(clearedSet(s))hint='Ready to sell with this tray'
+  else if(clearedSet(s))hint=s.job?.setId===item.id?'Selling with the current batch':'Ready to sell with this tray'
   else if(peekingSet(s)===item&&item)hint=percent+'% uncovered · Dig under the gold arrow'
   else if(reachable(s))hint=hunt(s)?.pattern?'Recover the blue object or use Wide mode':'Start digging near the middle of the pile'
-  else if(item)hint='Dig '+fmt(depthFor(s,item)-s.sold-s.tray)+' more pieces to reach this layer'
+  else if(item)hint='Dig '+fmt(depthFor(s,item)-gathered(s))+' more pieces to reach this layer'
   const headline=item?`<div class="item featured">${model(item)}
       <div><div class="label">Next discovery · +${money(bonus(s,item))}</div><h3>${editions[item.edition]} ${item.name}</h3><p>${hint}</p>
       <div class="track"><div style="width:${percent}%"></div></div></div></div>`:''
@@ -612,7 +619,7 @@ function settings(){
     <p>Watch for a gold arrow. Dig around the exposed set to uncover it, then sell the tray for a bonus. Check Sets to see your progress. Let go to give a hands-free vacuum a chance to seek it out.</p>
     <p>Tool 5 is a push roller. Drag across the pile to scoop a wide strip into the bin. Dig repeatedly below a steep patch to trigger a landslide.</p>
     <p>From tool 6, Wide is fastest. Deep cuts twice as many sections per grab. Scan reaches items 8% earlier and steers the vacuum toward lost objects. Follow blue arrows to recover them or check Sets → Lost &amp; found.</p>
-    <p>Use Gear to increase carrying capacity, pickup size and sorting speed. Sales, Boosts and Extras improve every tool. Auto-sort sells full trays. Vacuums keep gathering while you play. Hold to speed them up.</p>
+    <p>Use Gear to increase carrying capacity, pickup size and sorting speed. Sales, Boosts and Extras improve every tool. The Brick scoop (tool 3) adds a second tray. Keep holding to fill it while the first one sorts. Full trays switch and sell automatically. Vacuums start at tool 6 and keep gathering while you play. Hold to speed them up.</p>
     <p>Work for four minutes without an upgrade and your next sale fits a free one. It improves your lowest gear level, unlocks the next tool when all three are maxed, or adds Overdrive to a fully upgraded Quantum vacuum. Each upgrade restarts the timer.</p>
     <p>Workshop estimates assume continuous collecting, immediate sales and no temporary boosts or future upgrades. Each tray upgrade also cuts handling time.</p>
     <p>Tap a recovered model in Sets to visit the showroom. Drag to look around and use the on-screen arrows or WASD to walk.</p>

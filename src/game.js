@@ -28,7 +28,7 @@ export function perkValue(s,i){
   return p.base+level(s,i)*p.step
 }
 export const sparkDelay=s=>24-perkValue(s,14)
-export const initial=()=>({money:0,sold:0,tray:0,mode:0,lost:0,trace:0,bayOpen:false,slides:0,discovered:0,exposed:0,digs:{},rig:0,mods:[0,0,0],perks:perks.map(()=>0),sort:0,elapsed:0,work:0,workingUntil:0,overdrive:0,boost:0,muted:false,motion:true,haptics:true})
+export const initial=()=>({money:0,sold:0,tray:0,trayId:1,job:null,queued:false,mode:0,lost:0,trace:0,bayOpen:false,slides:0,discovered:0,exposed:0,digs:{},rig:0,mods:[0,0,0],perks:perks.map(()=>0),sort:0,elapsed:0,work:0,workingUntil:0,overdrive:0,boost:0,muted:false,motion:true,haptics:true})
 const scale=r=>2.865**r
 const costs=[55,200,355,500,655,760,845,906,960,985,998,1008,1024,1040,1050]
 const inflation=t=>1+t*.07
@@ -60,6 +60,7 @@ function install(s,i){
   if(i>=4)s.perks[i-4]=level(s,i)+1
   else if(i===3){
     s.rig++;s.mods=[0,0,0]
+    if(s.rig===AUTO&&s.job)s.trayId=2
   }else s.mods[i]++
 }
 // Pick an improvement to the least developed part of the current tool.
@@ -91,31 +92,57 @@ export function gear(s){
     period:(s.rig===0?.54-.045*a-.015*b:interval)*100/perkValue(s,7)/speed*effort,
     idle:interval*1.75*100/perkValue(s,11)/speed*effort}
 }
-export function remaining(s){return TOTAL-s.sold-s.tray}
-export function full(s){return s.tray>=gear(s).capacity||!remaining(s)}
+// The loose pile excludes both the collecting tray and the one in the sorter.
+export function gathered(s){return s.sold+s.tray+(s.job?.pieces??0)}
+// With two trays, spread handling and sorter feed time over the grabs.
+// A full batch still takes (grabs - 1) pickup intervals plus one sort,
+// but the player keeps digging during that sort. The second tray also
+// absorbs most of the vacuum's extra hands-free delay.
+export function pickupDelay(g,n,active=true){
+  const pace=active?g.period:g.period+(g.idle-g.period)*.25
+  if(!g.auto)return pace
+  const fraction=n/g.capacity
+  return pace*(1-fraction)+(g.handling+g.capacity/g.rate)*fraction
+}
+export function remaining(s){return TOTAL-gathered(s)}
+export function full(s){return s.queued||s.tray>=gear(s).capacity||!remaining(s)}
+export function canCollect(s){return (!s.sort||s.rig>=AUTO)&&!full(s)}
 export function collect(s,aim){
-  if(s.sort)return 0
+  if(!canCollect(s))return 0
   const g=gear(s)
   const n=Math.min(remaining(s),g.capacity-s.tray,Math.ceil(g.batch*(s.boost?perkValue(s,8)/100:1)))
   if(n)s.workingUntil=s.elapsed+5
   s.tray+=n
   if(n&&aim)excavate(s,aim)
-  if(full(s)&&g.auto)startSort(s)
+  if(full(s)&&g.auto){
+    if(s.sort)s.queued=true
+    else startSort(s)
+  }
   return n
 }
 export function duration(s){
   const g=gear(s)
-  return g.handling+s.tray/g.rate
+  return g.handling+(s.job?.pieces??s.tray)/g.rate
 }
 // Sustained output with full trays, continuous input, immediate sales and no boosts.
 export function throughput(s){
   const g=gear(s)
   const fill=(Math.ceil(g.capacity/g.batch)-1)*g.period
-  return g.capacity/(fill+g.handling+g.capacity/g.rate)
+  const sort=g.handling+g.capacity/g.rate
+  return g.capacity/(fill+sort)
+}
+// Only the sorter owns these pieces until it pays. A collector model
+// completed in the other tray must wait for that tray's sale.
+function handoff(s){
+  s.job={pieces:s.tray,bulk:full(s),setId:clearedSet(s)?.id??null}
+  s.tray=0
+  s.queued=false
+  if(s.rig>=AUTO)s.trayId=3-s.trayId
 }
 export function startSort(s){
   if(!s.tray||s.sort)return false
   s.sort=duration(s)
+  handoff(s)
   return true
 }
 export const sets=[]
@@ -136,23 +163,25 @@ export function loadGame(saved){
   // Old versions sold every set at its milestone. Credit just those sales
   // once, without awarding their bonuses a second time.
   if(saved?.discovered==null)s.discovered=sets.filter(t=>t.at<=s.sold).length
+  // Legacy saves kept the batch in s.tray until its timer expired.
+  if(s.sort&&!s.job)handoff(s)
   return s
 }
 export function reachable(s){
   const item=sets[s.discovered]
-  return item&&(s.exposed||s.sold+s.tray>=depthFor(s,item))?item:null
+  return item&&(s.exposed||gathered(s)>=depthFor(s,item))?item:null
 }
 export function hunt(s){
   const kit=reachable(s),lost=finds[s.lost]
   // One target at a time. Keep both masks so a newly reachable set can
   // interrupt a search without erasing any progress.
-  if(lost&&(s.trace||s.sold+s.tray>=depthFor(s,lost))&&
+  if(lost&&(s.trace||gathered(s)>=depthFor(s,lost))&&
     (!kit||(!s.exposed&&s.mode===2)))return lost
   return kit
 }
 export function peekingSet(s){
   const item=hunt(s)
-  if(item?.id===0&&!s.exposed&&s.sold+s.tray<8)return null
+  if(item?.id===0&&!s.exposed&&gathered(s)<8)return null
   return item
 }
 // The fifteen sections belong to the model, so rotation and resizing
@@ -198,7 +227,11 @@ export function excavate(s,{x,y,id}){
       if(d<dist){nearest=i;dist=d}
     }
     s[mask]|=1<<nearest
-    if(uncovered(s,item)===1)break
+    if(uncovered(s,item)===1){
+      // A landslide can finish a model on the very grab that filled the tray.
+      if(!item.pattern&&s.job&&!s.tray)s.job.setId=item.id
+      break
+    }
   }
 }
 export function keepFind(s){
@@ -219,9 +252,14 @@ export function sweep(s,aim){
 export function bonus(s,item){
   return Math.round(item.bonus*(100+perkValue(s,6)+perkValue(s,13))/100)
 }
-export function value(s){
-  const cents=s.tray*perkValue(s,4)
-  return Math.round(cents*(full(s)?100+perkValue(s,5):100)/100)/100
+export function value(s,job=null){
+  const cents=(job?.pieces??s.tray)*perkValue(s,4)
+  const bulk=job?.bulk??full(s)
+  return Math.round(cents*(bulk?100+perkValue(s,5):100)/100)/100
+}
+export function sortValue(s){
+  const item=sets[s.job.setId]
+  return value(s,s.job)+(item?bonus(s,item):0)
 }
 export function advance(s,dt){
   if(s.sold===TOTAL)return
@@ -233,11 +271,15 @@ export function advance(s,dt){
   if(!s.sort)return
   s.sort=Math.max(0,s.sort-dt)
   if(s.sort)return
-  const item=clearedSet(s)
+  const {pieces,setId}=s.job
+  const item=sets[setId]
+  const earn=sortValue(s)
   const found=item?[item]:[]
   if(item){s.discovered++;s.exposed=0}
-  const pieces=s.tray,earn=found.reduce((sum,item)=>sum+bonus(s,item),value(s))
-  s.money=Math.round(100*(s.money+earn))/100;s.sold+=pieces;s.tray=0
+  s.money=Math.round(100*(s.money+earn))/100
+  s.sold+=pieces
+  s.job=null
   const upgrade=s.work>=FREE_AFTER&&s.sold<TOTAL?freeUpgrade(s):null
+  if(s.queued)startSort(s)
   return {found,earn,pieces,upgrade}
 }
