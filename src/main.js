@@ -1,0 +1,312 @@
+import {warehouse} from './scene.js'
+import {block,coin,tray,arrows,trophy,hand,model} from './art.js'
+import {TOTAL,initial,gear,collect,full,startSort,duration,price,available,buy,advance,rigs,sets,remaining,branches,editions,AUTO,VAC} from './game.js'
+import speaker from 'lucide-static/icons/volume-2.svg'
+import muted from 'lucide-static/icons/volume-x.svg'
+import cog from 'lucide-static/icons/settings.svg'
+import close from 'lucide-static/icons/x.svg'
+
+const $=id=>document.getElementById(id)
+const html=(id,str)=>{if($(id)._last!==str){$(id).innerHTML=str;$(id)._last=str}}
+const exact=n=>n.toLocaleString('en-US')
+function fmt(n){
+  if(n<10000)return exact(n)
+  const i=Math.floor(Math.log10(n)/3)
+  return Number((n/1000**i).toPrecision(3))+['','K','M','B'][i]
+}
+const key='twenty-billion-lego-v1'
+let s=initial()
+try{Object.assign(s,JSON.parse(localStorage.getItem(key)))}catch{}
+let dirty=false,pointer=null,noticeTimer
+const play=$('play'),panel=$('panel')
+html('logo',block());html('coin',coin);html('bin',tray)
+html('upgrades',arrows+'Upgrades');html('sets',trophy+'Sets')
+html('settings',cog);html('close',close)
+const scene=warehouse($('room'))
+const spots=[[.32,.41],[.68,.56],[.53,.32]]
+let targets=spots
+function shine(){
+  const w=play.clientWidth,h=play.clientHeight
+  targets=spots.map(([u,v])=>{
+    const brick=scene.nearest(u*w,v*h)
+    return brick?.x!=null?[brick.x/w,brick.y/h]:[u,v]
+  })
+  html('shine',s.sold===TOTAL||cooldown?'':targets.map(([x,y],i)=>`<i class="spark" style="left:${x*100}%;top:${y*100}%;scale:${i===0?1.15:.82}"></i>`).join(''))
+}
+function hud(){
+  const g=gear(s)
+  $('left').textContent=exact(remaining(s))
+  $('money').textContent='$'+fmt(s.money)
+  html('sound',s.muted?muted:speaker)
+  $('sound').setAttribute('aria-label',s.muted?'Enable sound':'Mute sound')
+  html('count',fmt(s.tray)+' <span>/ '+fmt(g.capacity)+'</span>')
+  $('bin').style.setProperty('--load',Math.min(1,s.tray/g.capacity*2))
+  $('fill').style.width=s.tray/g.capacity*100+'%'
+  $('sell').disabled=!s.tray||!!s.sort||s.sold===TOTAL
+  html('sale',s.sort?'Sorting…':s.sold===TOTAL?'Sold out':coin+'Sort &amp; Sell')
+  $('upgrades').classList.toggle('ready',[0,1,2,3].some(i=>available(s,i))&&s.sold!==TOTAL)
+  const text=s.sold===TOTAL?'Storage unit cleared!':s.sort?'':full(s)?'Tray full · <b>Sort &amp; Sell</b>':s.boost?'⚡ 1.75× pickup · '+Math.ceil(s.boost)+'s':!s.sold&&!s.tray?hand+'<span><b>Hold or drag</b> to collect bricks</span>':!s.sold?'Fill the tray or sell now':!s.rig&&!s.mods.some(Boolean)?'Spend your cash in <b>Upgrades</b>':g.vac?'Auto vacuum · Hold to speed up':''
+  const next=sets.find(item=>item.at>s.sold)
+  const goal=next&&next.at-s.sold-s.tray<=g.capacity*3
+  const tip=goal?'<span>'+next.name+' · <b>'+fmt(Math.max(0,next.at-s.sold))+'</b> to sort</span>':s.sold>0&&s.sold<200&&!cooldown?'Tap sparkles for a boost':''
+  html('message',text||(!s.sort?tip:''))
+  if(scene.update(s.sold===TOTAL?1:.58*Math.log1p(s.sold/10000)/Math.log1p(TOTAL/10000)+.42*s.sold/TOTAL))shine()
+  dirty=true
+}
+let cooldown=0
+new ResizeObserver(shine).observe(play)
+shine()
+hud()
+let audio,saveFailed=false
+function save(){
+  if(!dirty)return
+  try{localStorage.setItem(key,JSON.stringify(s));dirty=false}
+  catch{if(!saveFailed)notice('Storage is unavailable. This run cannot be saved.',6000);saveFailed=true}
+}
+setInterval(save,1500)
+window.addEventListener('pagehide',save)
+function sound(freq,length=.085,delay=0,gain=.04,type='sine'){
+  if(s.muted||!audio||audio.state!=='running')return
+  const t=audio.currentTime+delay,o=audio.createOscillator(),v=audio.createGain()
+  o.type=type;o.frequency.setValueAtTime(freq,t);o.frequency.exponentialRampToValueAtTime(freq*.79,t+length)
+  v.gain.setValueAtTime(gain,t);v.gain.exponentialRampToValueAtTime(.0001,t+length)
+  o.connect(v);v.connect(audio.destination);o.start(t);o.stop(t+length)
+}
+function unlock(){
+  try{audio??=new AudioContext();if(audio.state==='suspended')audio.resume().catch(()=>{})}catch{}
+}
+document.addEventListener('pointerdown',unlock)
+function chime(base=640){[1,1.25,1.5,2].forEach((n,i)=>sound(n*base,.24,i*.074,.062))}
+function buzz(n){if(s.haptics)navigator.vibrate?.(n)}
+function notice(text,ms=2400){
+  clearTimeout(noticeTimer)
+  $('notice').innerHTML=text
+  noticeTimer=setTimeout(()=>$('notice').replaceChildren(),ms)
+}
+function float(content,x,y,dx,dy,color='#fff',ms=690){
+  if(!s.motion)return
+  const el=document.createElement('div')
+  el.className='float';el.innerHTML=content
+  Object.assign(el.style,{left:x+'px',top:y+'px',color})
+  $('effects').append(el)
+  el.animate([{transform:'translate(-50%,-50%) scale(.75)'},{transform:`translate(calc(-50% + ${dx*.46}px),calc(-50% + ${dy*.46}px)) scale(1.13)`,opacity:1,offset:.45},
+    {transform:`translate(calc(-50% + ${dx}px),calc(-50% + ${dy}px)) scale(.85)`,opacity:0}],{duration:ms,easing:'ease-out'}).onfinish=()=>el.remove()
+}
+function pop(id){
+  if(s.motion)$(id).animate([{scale:1},{scale:1.14},{scale:1}],{duration:240})
+}
+function burst(x,y){
+  for(let i=0;i<11;i++){
+    const a=Math.PI*2*i/11
+    float('✦',x,y,Math.cos(a)*80,Math.sin(a)*76,i%2?'#ffdc40':'#fff',460)
+  }
+}
+let untilPickup=0,last=performance.now(),wasSorting=!!s.sort
+function pick(active){
+  const rect=play.getBoundingClientRect(),g=gear(s)
+  if(!active&&!g.vac||s.sort||full(s))return
+  let x=active?pointer.x:rect.width*(.5+.2*Math.sin(s.elapsed*1.2))
+  let y=active?pointer.y:rect.height*(.5+.093*Math.cos(s.elapsed*2))
+  const spark=active&&targets.some(([u,v])=>Math.hypot(x-u*rect.width,y-v*rect.height)<Math.max(37,rect.height*.064))
+  if(spark&&!cooldown&&!s.boost){
+    s.boost=8;cooldown=24;shine();burst(x,y+rect.top);chime(800)
+  }
+  const n=collect(s)
+  if(!n)return
+  const trayRect=$('bin').getBoundingClientRect()
+  const tx=trayRect.left+trayRect.width/2,ty=trayRect.top+trayRect.height/2-rect.top
+  if(s.motion){
+    const count=g.vac?3:s.rig>=2?2:1
+    for(let i=0;i<count;i++){
+      const px=x+(g.vac||i?(Math.random()-.5)*145:0)
+      const py=y+(g.vac?55+Math.random()*60:i?Math.random()*36:0)
+      const b=scene.nearest(px,py)
+      if(scene.fly)scene.fly(b,b?.x??px,b?.y??py,g.vac?x:tx,g.vac?y:ty,g.vac)
+      else float(block(),px,py+rect.top,tx-px,ty-py)
+    }
+    float('+'+fmt(n),x+12,y+rect.top-25,12,-66,s.boost?'#ffe252':'#fff')
+    pop('bin')
+  }
+  if(active){
+    sound(510+Math.random()*180,.065,0,.048,'triangle')
+    sound(1020+Math.random()*250,.044,.026,.024,'triangle')
+  }
+  if(full(s)&&!g.auto){buzz(12);pop('sell');sound(920,.16,.09)}
+  untilPickup=active?g.period:g.idle
+  hud()
+}
+function startPick(x,y,id){
+  if(panel.open||s.sold===TOTAL||pointer)return
+  pointer={x,y,id}
+  if(full(s)&&!s.sort){pop('sell');return}
+  if(untilPickup<=0||gear(s).vac&&untilPickup>gear(s).period){pick(true)}
+}
+function release(){pointer=null}
+play.onpointerdown=e=>{
+  if(e.button!==0||pointer)return
+  play.setPointerCapture(e.pointerId)
+  startPick(e.clientX,e.clientY-play.getBoundingClientRect().top,e.pointerId)
+}
+play.onpointermove=e=>{
+  if(pointer?.id===e.pointerId){
+    pointer.x=e.clientX;pointer.y=e.clientY-play.getBoundingClientRect().top
+  }
+}
+play.onlostpointercapture=e=>{if(pointer?.id===e.pointerId)release()}
+window.addEventListener('blur',release)
+window.addEventListener('keydown',e=>{
+  if(panel.open||e.repeat||e.target.closest('button')&&e.code==='Space')return
+  unlock()
+  if(e.code==='Space'){e.preventDefault();startPick(play.clientWidth/2,play.clientHeight/2,'key')}
+  if(e.code==='KeyS')$('sell').click()
+})
+window.addEventListener('keyup',e=>{if(e.code==='Space')release()})
+document.addEventListener('visibilitychange',()=>{release();save();last=performance.now()})
+$('sell').onclick=()=>{
+  if(startSort(s)){sound(355,.15);buzz(8);hud();save()}
+}
+function sold({found,earn}){
+  if(pointer||!gear(s).vac||found.length)chime(found.length?720:480)
+  pop('wallet')
+  const rect=$('sell').getBoundingClientRect()
+  float('+$'+fmt(earn),rect.left+rect.width/2,rect.top,0,-92,'#ffdd42',1050)
+  if(found.length){
+    const item=found.at(-1)
+    $('sets').classList.add('ready')
+    notice(`<div class="gift">${model(item)}<div><div class="label">Collector set sold</div>${editions[item.edition]} ${item.name}<br><em>+$${fmt(item.bonus)} bonus</em></div></div>`,3600)
+    burst(play.clientWidth/2,play.clientHeight*.33)
+    buzz([15,50,18])
+  }
+  hud();save()
+  if(s.sold===TOTAL){scene.hideTool?.();shine();finish()}
+}
+function tick(now){
+  const dt=Math.min(.25,(now-last)/1000)
+  last=now
+  if(!panel.open&&!document.hidden&&s.sold<TOTAL){
+    const oldBoost=Math.ceil(s.boost)
+    const sale=advance(s,dt)
+    if(sale)sold(sale)
+    if(oldBoost!==Math.ceil(s.boost))hud()
+    if(cooldown){
+      cooldown=Math.max(0,cooldown-dt)
+      if(!cooldown){
+        for(const spot of spots){
+          spot[0]=.28+Math.random()*.44;spot[1]=.38+Math.random()*.2
+        }
+        shine()
+      }
+    }
+    if(s.sort){
+      if(!wasSorting&&(!gear(s).vac||pointer))for(let i=0;i<4;i++)sound(290+i*90,.12,i*.09,.04,'triangle')
+      $('sortFill').style.transform='scaleX('+Math.max(0,1-s.sort/duration(s))+')'
+    }else{
+      if(wasSorting)$('sortFill').style.transform='scaleX(0)'
+      untilPickup-=dt
+      if(untilPickup<=0&&(pointer||s.rig>=VAC))pick(!!pointer)
+    }
+    wasSorting=!!s.sort
+  }
+  requestAnimationFrame(tick)
+}
+requestAnimationFrame(tick)
+
+function openPanel(title,content){
+  release()
+  $('panelTitle').textContent=title
+  $('content').innerHTML=content
+  if(!panel.open){panel.showModal();$('content').scrollTop=0}
+}
+$('close').onclick=()=>panel.close()
+panel.onclose=()=>{save();last=performance.now()}
+panel.onclick=e=>{if(e.target===panel&&!(e.clientX>=panel.offsetLeft&&e.clientX<=panel.offsetLeft+panel.offsetWidth&&e.clientY>=panel.offsetTop&&e.clientY<=panel.offsetTop+panel.offsetHeight))panel.close()}
+function stats(g){return [g.batch,g.capacity,g.rate]}
+function shop(){
+  const g=gear(s),next=s.rig+1
+  const rows=branches.map((name,i)=>{
+    const cost=price(s,i),level=s.mods[i]
+    const after={...s,mods:[...s.mods]}
+    after.mods[i]++
+    const jump=level===3?'':' → '+fmt(stats(gear(after))[i])
+    return `<div class="item">
+      ${[hand,tray,arrows][i]}
+      <div><h3>${name} <span class="dots">${'●'.repeat(level)}<span>${'●'.repeat(3-level)}</span></span></h3>
+      <p>${fmt(stats(g)[i])}${jump} ${['per grab','capacity','/ sec'][i]}</p></div>
+      <button class="buy green" data-buy="${i}" ${available(s,i)?'':'disabled'}>${level===3?'Max':'$'+fmt(cost)}</button>
+    </div>`
+  }).join('')
+  const done=s.mods.every(n=>n===3)
+  const step=next<rigs.length?`<div class="item next"><div><div class="label">Next tool</div><h3>${rigs[next]}</h3>
+    <p>${next===AUTO?'Unlock auto-sort':next===VAC?'Collect hands-free':'Collect '+fmt(gear({...initial(),rig:next}).batch)+' per grab'}</p></div>
+    <button data-buy="3" class="buy blue" ${available(s,3)?'':'disabled'}>$${fmt(price(s,3))}</button></div>
+    <p class="center">${done?'Your next tool is unlocked.':'Max all three upgrades to unlock this tool.'}</p>`:'<p class="center">Final tool equipped</p>'
+  openPanel('Upgrades',`<div class="row"><div><div class="label">Tool ${s.rig+1} of ${rigs.length}</div><h3>${rigs[s.rig]}</h3></div><em class="stat" title="$${exact(s.money)}">$${fmt(s.money)}</em></div>${rows}${step}
+    <p class="center">${g.vac?'Vacuum and auto-sort active':g.auto?'Auto-sort active · Hands-free vacuum at tool 6':'Auto-sort at tool 3 · Hands-free vacuum at tool 6'}</p>`)
+  for(const btn of panel.querySelectorAll('[data-buy]')){
+    btn.onclick=()=>{
+      const i=Number(btn.dataset.buy)
+      if(!buy(s,i))return
+      if(s.rig>=AUTO&&full(s))startSort(s)
+      chime(620);buzz(12);hud();save()
+      shop()
+      if(i<3)popRow(i)
+    }
+  }
+}
+function popRow(i){
+  if(s.motion)panel.querySelectorAll('.item')[i].animate([{background:'#2a765c'},{background:'#0e1b33'}],{duration:450})
+}
+$('upgrades').onclick=shop
+function album(){
+  $('sets').classList.remove('ready')
+  const count=sets.filter(item=>item.at<=s.sold).length
+  const item=sets[count],prev=sets[count-1]?.at||0
+  const headline=item?`<div class="item featured">${model(item)}
+      <div><div class="label">Next discovery</div><h3>${editions[item.edition]} ${item.name}</h3><p>Sort ${exact(item.at-s.sold)} more pieces</p>
+      <div class="track"><div style="width:${100*(s.sold-prev)/(item.at-prev)}%"></div></div></div></div>`:''
+  openPanel('Collector sets',`<div class="row"><h3>${count} / ${sets.length} found</h3>${trophy}</div>
+    ${headline}<p>Sorting reveals rare sets. Each one sells automatically for a cash bonus.</p>
+    ${editions.map((ed,k)=>`<h3 class="section">${ed} edition</h3><div class="album">${sets.slice(k*15,k*15+15).map(t=>`<div class="card ${t.at>s.sold?'locked':''}">${model(t)}${t.name}<br><em>+$${fmt(t.bonus)}</em></div>`).join('')}</div>`).join('')}`)
+}
+$('sets').onclick=album
+function clock(){
+  return Math.floor(s.elapsed/3600)+'h '+Math.floor(s.elapsed%3600/60)+'m'
+}
+function finish(){
+  openPanel('Unit cleared!',`<div class="center finish">${trophy}<div class="big">20,000,000,000</div><h3>Every last piece sold</h3><p>${clock()} played · All 45 sets found</p><p>Final balance <em>$${exact(s.money)}</em></p><button class="green buy" id="album">See your collection</button></div>`)
+  $('album').onclick=album
+}
+function toggle(name){
+  s[name]=!s[name];hud();save()
+  if(!s.motion)scene.hideTool?.()
+  document.body.classList.toggle('still',!s.motion)
+  sound(684)
+}
+$('sound').onclick=()=>toggle('muted')
+document.body.classList.toggle('still',!s.motion)
+function settings(){
+  openPanel('Settings',`<div class="row"><h3>${rigs[s.rig]}</h3><em>${clock()} played</em></div>
+    <p>${exact(s.sold)} pieces sold · $${exact(s.money)} available</p>
+    <div class="options">${[['muted','Sound',!s.muted],['motion','Animation',s.motion],['haptics','Vibration',s.haptics]].map(([id,name,on])=>`<button data-toggle="${id}">${name}<em>${on?'On':'Off'}</em></button>`).join('')}</div>
+    <h3>How to play</h3>
+    <p>Hold or drag over the pile to fill your tray. Grab a sparkle for 8 seconds of faster collecting. Sort &amp; Sell pays $1 per piece, plus collector bonuses.</p>
+    <p>Upgrade each tool to unlock the next one. Auto-sort sells full trays. Vacuums keep gathering while you play. Hold to speed them up.</p>
+    <p>On a keyboard, hold Space to pick up and press S to sell.</p>
+    <h3>Play offline</h3>
+    <p>${saveFailed?'Saving is unavailable in this browser.':'Progress saves on this device.'} To install, use Install app in your browser menu or Share → Add to Home Screen on iPhone. The game pauses in menus and in the background.</p>
+    <button class="reset" id="reset">Reset progress</button>
+    <p class="fine">An independent fan game. LEGO is a trademark of the LEGO Group, which does not sponsor, authorize or endorse this game.</p>`)
+  for(const b of panel.querySelectorAll('[data-toggle]'))b.onclick=()=>{toggle(b.dataset.toggle);settings()}
+  $('reset').onclick=()=>{
+    openPanel('Reset progress?',`<p>This deletes your cash, upgrades, sets and progress on this device.</p><div class="row"><button class="buy blue" id="cancel">Cancel</button><button class="reset" id="confirm">Delete save</button></div>`)
+    $('cancel').onclick=settings
+    $('confirm').onclick=()=>{
+      s={...initial(),motion:s.motion,muted:s.muted,haptics:s.haptics}
+      cooldown=untilPickup=0;scene.hideTool?.();notice('');$('sets').classList.remove('ready')
+      $('sortFill').style.transform='scaleX(0)'
+      hud();shine();save();panel.close()
+    }
+  }
+}
+$('settings').onclick=settings
+if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>notice('Offline mode unavailable'))

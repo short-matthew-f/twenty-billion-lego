@@ -1,0 +1,86 @@
+import {createServer} from 'node:http'
+import {readFileSync} from 'node:fs'
+import {chromium,webkit} from 'playwright'
+import assert from 'node:assert/strict'
+const engine=process.env.WEBKIT?webkit:chromium
+const browser=await engine.launch({executablePath:process.env.BROWSER_PATH,args:engine===chromium?['--enable-unsafe-swiftshader']:[]})
+const errors=[]
+let offline=false
+const server=createServer((req,res)=>{
+  if(offline){req.socket.destroy();return}
+  const path=req.url==='/'?'index.html':req.url.slice(1)
+  const mime={html:'text/html',js:'text/javascript',css:'text/css',webmanifest:'application/manifest+json',woff2:'font/woff2',jpg:'image/jpeg',png:'image/png'}
+  try{
+    if(!/^[a-z0-9.-]+$/.test(path))throw Error()
+    res.setHeader('Content-Type',mime[path.split('.').at(-1)])
+    res.end(readFileSync('docs/'+path))
+  }catch{res.writeHead(404);res.end()}
+})
+if(!process.env.URL)await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
+try{
+ const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true})
+ const page=await context.newPage()
+ page.on('console',m=>{if(m.type()==='error'){console.log(m.text());errors.push(m.text())}})
+ page.on('pageerror',e=>{console.error(e);errors.push(e)})
+ page.setDefaultTimeout(30000)
+ const click=id=>page.locator('#'+id).tap()
+ const shot=async name=>{await page.waitForTimeout(220);return page.screenshot({path:'/tmp/look'+name+'.png'})}
+ const wait=fn=>page.waitForFunction(fn)
+ const url=process.env.URL||'http://127.0.0.1:'+server.address().port+'/'
+ await page.goto(url)
+ await wait(()=>document.getElementById('count').textContent.length>0)
+ await page.evaluate(()=>navigator.serviceWorker.ready)
+ await page.waitForTimeout(900)
+ console.log('Ready, WebGL',await page.locator('.backdrop').count())
+ await shot('start')
+ await page.touchscreen.tap(191,390)
+ await wait(()=>document.querySelector('#left').textContent==='19,999,999,998')
+ await page.mouse.move(178,378);await page.mouse.down()
+ await wait(()=>document.querySelector('#count').textContent.startsWith('20 /'))
+ await page.mouse.up()
+ await click('sell')
+ await wait(()=>document.getElementById('money').textContent==='$20')
+ await click('upgrades');await shot('shop')
+ await page.locator('[data-buy="0"]').tap()
+ await click('close')
+ await page.waitForTimeout(350)
+ await click('sets');await shot('album');await click('close')
+ await click('settings');await shot('settings');await click('close')
+ console.log('First sale, upgrade, sets, settings OK')
+ await wait(()=>!!navigator.serviceWorker.controller)
+ if(process.env.URL)await context.setOffline(true)
+ else offline=true
+ await page.reload()
+ await wait(()=>document.getElementById('money').textContent==='$8')
+ console.log('Offline resume OK')
+ offline=false;if(process.env.URL)await context.setOffline(false);await page.waitForTimeout(1800)
+ await page.evaluate(()=>{
+    const key='twenty-billion-lego-v1'
+    const save=JSON.parse(localStorage.getItem(key))
+    localStorage.setItem(key,JSON.stringify({...save,money:2012023000,sold:19875000000,tray:0,rig:14,mods:[3,3,3]}))
+ })
+ await page.reload()
+ await wait(()=>document.getElementById('money').textContent==='$2.01B')
+ await page.waitForTimeout(1200)
+ await shot('vac')
+ await wait(()=>document.querySelector('#panelTitle').textContent==='Unit cleared!')
+ await shot('win')
+ console.log('Vacuum, automatic sort and end OK')
+ await click('close')
+ await click('settings');await click('reset');await click('confirm')
+ await wait(()=>document.querySelector('#left').textContent==='20,000,000,000')
+ console.log('Reset OK')
+ for(const [width,height] of [[320,568],[844,390],[768,1024],[1366,820]]){
+   await page.setViewportSize({width,height})
+   if(width===320)await page.evaluate(()=>document.documentElement.style.cssText='--top:47px;--bottom:34px')
+   else await page.evaluate(()=>document.documentElement.style.cssText='')
+   await page.waitForTimeout(500)
+   await shot(width)
+   if(width===1366&&process.env.BACKDROP){
+     const data=await page.locator('canvas.backdrop').evaluate(c=>c.toDataURL('image/jpeg',.9))
+     const {writeFileSync}=await import('node:fs')
+     writeFileSync('src/warehouse.jpg',Buffer.from(data.split(',')[1],'base64'))
+   }
+ }
+ assert.deepEqual(errors,[])
+}finally{server.close();await browser.close()}

@@ -1,0 +1,23 @@
+{
+  "name": "twenty-billion-lego",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.js",
+    "test": "node --test test/*.test.js",
+    "balance": "node test/balance.js",
+    "start": "python3 -m http.server 4173 --directory docs"
+  },
+  "dependencies": {
+    "@fontsource-variable/nunito": "5.3.1",
+    "@fontsource/lilita-one": "5.3.1",
+    "lucide-static": "1.91.0",
+    "three": "0.187.0"
+  },
+  "devDependencies": {
+    "@dimforge/rapier3d-compat": "^0.19.3",
+    "@napi-rs/canvas": "0.1.100",
+    "esbuild": "0.25.12",
+    "playwright": "1.50.1"
+  }
+}

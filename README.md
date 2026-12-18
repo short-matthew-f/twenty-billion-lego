@@ -1,0 +1,30 @@
+# Twenty Billion Lego
+
+[Play the game](https://short-matthew-f.github.io/twenty-billion-lego/)
+
+Clear a storage unit with 20 billion bricks. Hold or drag to gather bricks, chase sparkles for short pickup boosts, then sort and sell your tray. Find 45 collector sets across three editions. Improve your pickup, tray and sorter to unlock the next tool. The third tool sorts automatically. From the sixth tool on, the vacuum also collects while the game is open.
+
+On a keyboard, hold Space with the play area focused and press S to sell. Progress saves in this browser on this device. Menus and background tabs pause the game.
+
+## Install
+
+Open the game online once to cache the assets. On iPhone, use Safari’s Share menu and choose Add to Home Screen. On Android or desktop, use your browser’s install option. Install before starting a long run because browser and standalone storage may be separate.
+
+## Development
+
+Use Node.js 22 or newer and Python 3.
+
+```sh
+npm ci
+npm run build
+npm start
+```
+
+Open http://localhost:4173/. GitHub Pages publishes the generated `docs/` directory on `main`. Rebuild after changes and commit the generated files with the source.
+
+- `npm test` checks sales, progression, final counts and collector milestones.
+- `npm run balance` simulates different input, shopping and boost frequencies. Estimated play times assume regular upgrades and exclude breaks.
+- `npx playwright install chromium` and `node test/browser.js` exercise the game with an isolated local server, including an offline reload and a late-game save. Set `WEBKIT=1` for WebKit with the corresponding browser installed.
+- `node pile.js` regenerates the initial positions with Rapier. Three.js renders the scene with instanced meshes, contact shading, and a separate moving layer. The displayed pile represents the remaining inventory at a changing scale. Devices without WebGL 2 get a static render with simplified pickup effects.
+
+An independent fan game. LEGO is a trademark of the LEGO Group, which does not sponsor, authorize or endorse this game. Third-party licenses are included in [licenses.txt](docs/licenses.txt).
