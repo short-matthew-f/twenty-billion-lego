@@ -1,4 +1,4 @@
-import {TOTAL,initial,gear,collect,full,startSort,price,available,buy,advance,options,perkValue} from '../src/game.js'
+import {TOTAL,initial,gear,collect,full,startSort,price,available,buy,advance,options,perkValue,sparkDelay} from '../src/game.js'
 
 export const profiles=[
   {name:'Focused',active:1,sellDelay:.3,shopping:15,boostRate:.85},
@@ -24,7 +24,7 @@ export function simulate({active,sellDelay,shopping,boostRate,handsFree=false},s
       for(const i of ready)if(buy(s,i)){paid++;mark()}
       nextShop=s.elapsed+shopping
     }
-    if(s.elapsed>boost&&boostRate){s.boost=perkValue(s,9);boost=s.elapsed+24/boostRate}
+    if(s.elapsed>boost&&boostRate){s.boost=perkValue(s,9);boost=s.elapsed+sparkDelay(s)/boostRate}
     const g=gear(s)
     collect(s)
     const hold=g.vac&&handsFree?0:active

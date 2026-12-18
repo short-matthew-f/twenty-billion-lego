@@ -71,3 +71,31 @@ export function model(item){
   }))
   return svg('model',`<g transform="translate(${39-rows[0].length*scale/2} ${42-rows.length*scale/2}) scale(${scale})">${tiles}</g>`)
 }
+
+// Workshop extras
+export const shoes=svg('shoes',`
+  <g stroke="#0a1024" stroke-width="3.5">
+    <path fill="#f12527" d="M26 62 38 57 62 62V74L50 78 26 73Z"/>
+    <path fill="#ffbb14" d="M8 14 39 10 42 28 57 37Q77 38 75 55L51 63 7 54Z"/>
+    <path fill="#ff7e0a" d="M9 29 22 27 33 48 12 47Z"/>
+    <path fill="#384c72" d="M6 44 52 52 76 47V59L52 66 7 58Z"/>
+    <path fill="#355077" d="M7 10 37 6 40 17 8 21Z"/>
+    <path stroke="#fff3bf" d="M30 26 41 23M35 32 47 29M41 38 52 35"/>
+    <path stroke="#8fb1d1" d="M14 51V58M24 53V59M34 55V61M44 56V63M59 57V64M68 55V61"/>
+  </g>`)
+export const inspector=svg('inspector',`
+  <g stroke="#0a1024" stroke-width="3.5">
+    <path fill="#ef992b" d="M10 37 41 26 70 36 68 66 42 76 12 67Z"/>
+    <path fill="#ff9b23" d="M15 34 15 7 30 16Q40 13 49 16L65 7V34Q64 52 40 53 15 51 15 34Z"/>
+    <path fill="#ffefc4" stroke="none" d="M19 33Q39 41 40 20Q42 41 61 33Q59 49 40 49 21 48 19 33Z"/>
+    <path stroke-linecap="round" d="M28 28V31M52 28V31M39 35H41M19 36 6 32M19 40 6 43M61 36 74 32M61 40 74 43"/>
+    <path fill="#ffd677" d="M10 40 40 48 33 61 3 52ZM40 48 70 40 78 51 49 61Z"/>
+    <path fill="#fff3ca" d="M19 46Q23 38 31 45L30 51Q24 58 19 51ZM51 45Q58 38 62 46L61 52Q55 58 51 51Z"/>
+  </g>`)
+export const pizza=svg('pizza',`
+  <g stroke="#0a1024" stroke-width="4">
+    <path fill="#ffcb26" d="M15 21Q45 0 69 29L52 47V60Q49 68 44 62V54L17 75Z"/>
+    <path fill="#f58615" d="M10 18Q45 -10 74 24Q77 36 64 35Q42 13 19 28Q7 32 10 18Z"/>
+    <path fill="#f13b27" stroke="#bb331c" stroke-width="2" d="M25 39a7 7 0 1 0 14 0 7 7 0 1 0 -14 0M44 32a6 6 0 1 0 12 0 6 6 0 1 0 -12 0M21 55a5 5 0 1 0 10 0 5 5 0 1 0 -10 0"/>
+    <path stroke="#ffbb62" stroke-linecap="round" fill="none" d="M19 17Q38 5 55 15"/>
+  </g>`)

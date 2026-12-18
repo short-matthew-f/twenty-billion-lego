@@ -31,7 +31,7 @@ export function room(scene){
   }
   const floor=floorTexture()
   floor.wrapS=floor.wrapT=T.RepeatWrapping; floor.repeat.set(12,16)
-  box(0,-.1,-23,72,.2,96,new T.MeshLambertMaterial({map:floor}),false)
+  const slab=box(0,-.1,-23,72,.2,96,new T.MeshLambertMaterial({map:floor}),false)
   const steel='#314761',dark='#1a293f',edge='#51677e',yellow='#ffb322'
   const stripes=new T.MeshLambertMaterial({map:paint(128,1024,(c,w,h)=>{
     c.fillStyle='#202638';c.fillRect(0,0,w,h)
@@ -141,4 +141,5 @@ export function room(scene){
   rim.position.set(1,4,-6);scene.add(rim)
   scene.add(new T.AmbientLight(0xffe9df,.16))
   scene.fog=new T.Fog(0x405c87,22,53)
+  return slab
 }

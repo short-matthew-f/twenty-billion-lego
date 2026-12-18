@@ -75,7 +75,7 @@ try{
   await page.evaluate(()=>document.querySelector('#close').click())
   await page.waitForTimeout(rig?2800:1900)
   if(!rig){
-    assert.equal(await signature(),original,'All gaps should close after pieces settle')
+    assert.notEqual(await signature(),original,'Digging should remain visible after loose pieces settle')
     const quiet=await sample('Settled',500)
     assert.equal(quiet.callbacks+quiet.calls,0)
   }else{

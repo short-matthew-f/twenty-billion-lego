@@ -15,7 +15,10 @@ export const perks=[
   {name:'Spark power',key:'power',base:175,step:15,tiers:[0,1,4,7,10,13],weight:.42,info:'Pieces per boosted grab'},
   {name:'Spark time',key:'length',base:8,step:1,tiers:[0,2,5,8,11,13],weight:.42,info:'Longer pickup boosts'},
   {name:'Spark reach',key:'reach',base:100,step:15,tiers:[0,3,6,9,12],weight:.26,info:'Wider sparkle radius'},
-  {name:'Vacuum motor',key:'motor',base:100,step:9,tiers:[5,6,8,10,12,13],weight:.65,info:'Faster hands-free pickup'}
+  {name:'Vacuum motor',key:'motor',base:100,step:9,tiers:[5,6,8,10,12,13],weight:.65,info:'Faster hands-free pickup'},
+  {name:'LEGO-proof shoes',key:'shoes',base:0,step:10,tiers:[0],weight:.64,info:'Run to the sorter without doing the one-foot hop.',effect:'10% less tray handling time'},
+  {name:'Box inspector',key:'cat',base:0,step:15,tiers:[2],weight:.28,info:'If it fits, the cat certifies it.',effect:'+15% of base set value'},
+  {name:'Emergency pizza',key:'pizza',base:0,step:2,tiers:[4],weight:.37,info:'One slice per shift. The box never empties.',effect:'Sparkles return 2s sooner'}
 ]
 export const options=Array.from({length:4+perks.length},(_,i)=>i)
 export function level(s,i){return s.perks?.[i-4]??0}
@@ -23,7 +26,8 @@ export function perkValue(s,i){
   const p=perks[i-4]
   return p.base+level(s,i)*p.step
 }
-export const initial=()=>({money:0,sold:0,tray:0,rig:0,mods:[0,0,0],perks:perks.map(()=>0),sort:0,elapsed:0,work:0,workingUntil:0,overdrive:0,boost:0,muted:false,motion:true,haptics:true})
+export const sparkDelay=s=>24-perkValue(s,14)
+export const initial=()=>({money:0,sold:0,tray:0,digs:{},rig:0,mods:[0,0,0],perks:perks.map(()=>0),sort:0,elapsed:0,work:0,workingUntil:0,overdrive:0,boost:0,muted:false,motion:true,haptics:true})
 const scale=r=>2.865**r
 const costs=[55,200,355,500,655,760,845,906,960,985,998,1008,1024,1040,1050]
 const inflation=t=>1+t*.07
@@ -52,7 +56,7 @@ export function buy(s,i){
 }
 function install(s,i){
   s.work=0
-  if(i>=4)s.perks[i-4]++
+  if(i>=4)s.perks[i-4]=level(s,i)+1
   else if(i===3){
     s.rig++;s.mods=[0,0,0]
   }else s.mods[i]++
@@ -81,7 +85,7 @@ export function gear(s){
   const interval=.36-s.rig*.011
   return {batch:s.rig===0?2+a:Math.round(2*f*1.25**a),capacity:s.rig===0?[20,26,34,46][b]:Math.round(20*f*1.31**b),
     rate:Math.round((s.rig===0?[9,13,18,25][c]:12*f*1.34**c)*speed),auto:s.rig>=AUTO,vac:s.rig>=VAC,
-    handling:(1.04-.31*b)/speed,
+    handling:(1.04-.31*b)*(1-perkValue(s,12)/100)/speed,
     period:(s.rig===0?.54-.045*a-.015*b:interval)*100/perkValue(s,7)/speed,
     idle:interval*1.75*100/perkValue(s,11)/speed}
 }
@@ -120,7 +124,7 @@ for(let i=0;i<45;i++){
   sets.push({at,bonus:Math.round((end-begin)*[.041,.057,.072][part]),name:names[i%15],edition:Math.floor(i/15),id:i})
 }
 export function bonus(s,item){
-  return Math.round(item.bonus*(100+perkValue(s,6))/100)
+  return Math.round(item.bonus*(100+perkValue(s,6)+perkValue(s,13))/100)
 }
 export function value(s){
   const cents=s.tray*perkValue(s,4)

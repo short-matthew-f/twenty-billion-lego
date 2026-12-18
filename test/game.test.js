@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {perks,options,available,value,throughput,TOTAL,initial,gear,collect,full,startSort,price,buy,advance,rigs,sets,remaining} from '../src/game.js'
+import {duration,bonus,sparkDelay,perks,options,available,value,throughput,TOTAL,initial,gear,collect,full,startSort,price,buy,advance,rigs,sets,remaining} from '../src/game.js'
 test('cash requires sorting, partial trays are allowed and bonuses pay once',()=>{
   const s=initial()
   assert.equal(collect(s),2)
@@ -80,7 +80,7 @@ test('permanent upgrades survive a tool change and are capped',()=>{
   assert.ok(gear(s).period<before.period)
   s.mods=[3,3,3]
   assert.ok(buy(s,3))
-  assert.deepEqual(s.perks,[1,1,1,1,1,1,1,0])
+  assert.deepEqual(s.perks,[1,1,1,1,1,1,1,0,0,0,0])
   s.rig=5
   const idle=gear(s).idle
   for(let i=4;i<12;i++){
@@ -91,9 +91,10 @@ test('permanent upgrades survive a tool change and are capped',()=>{
   assert.ok(gear(s).idle<idle)
 })
 test('every gear upgrade raises sustained output in every purchase order',()=>{
-  for(let rig=0;rig<15;rig++)for(let m=0;m<64;m++)for(const speed of [0,6]){
+  for(let rig=0;rig<15;rig++)for(let m=0;m<64;m++)for(const speed of [0,6])for(const shoes of [0,1]){
     const s={...initial(),rig,mods:[m%4,(m>>2)%4,m>>4],money:1e12}
     s.perks[3]=speed
+    s.perks[8]=shoes
     for(let i=0;i<=3;i++){
       const after=structuredClone(s)
       if(buy(after,i))assert.ok(throughput(after)>throughput(s))
@@ -112,4 +113,19 @@ test('a complete run can purchase all gear and all permanent upgrades',()=>{
   assert.equal(s.rig,14)
   assert.deepEqual(s.mods,[3,3,3])
   assert.deepEqual(s.perks,perks.map(p=>p.tiers.length))
+})
+
+test('extras work in older saves and can only be bought once',()=>{
+  const s={...initial(),money:50000,perks:Array(8).fill(0),tray:20}
+  const before=duration(s)
+  assert.equal(price(s,12),35)
+  assert.ok(buy(s,12))
+  assert.ok(Math.abs(before-duration(s)-1.04*.1)<1e-9)
+  assert.equal(buy(s,12),false)
+  assert.equal(sparkDelay(s),24)
+  assert.ok(buy(s,14))
+  assert.equal(sparkDelay(s),22)
+  assert.ok(buy(s,13))
+  assert.ok(buy(s,6))
+  assert.equal(bonus(s,{bonus:100}),140)
 })

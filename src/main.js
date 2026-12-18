@@ -1,6 +1,6 @@
 import {warehouse} from './scene.js'
-import {block,coin,tray,arrows,trophy,hand,model} from './art.js'
-import {FREE_AFTER,nextFree,perks,level,perkValue,options,bonus,value,TOTAL,initial,gear,collect,full,startSort,duration,price,available,buy,advance,rigs,sets,remaining,throughput,branches,editions,AUTO,VAC} from './game.js'
+import {block,coin,tray,arrows,trophy,hand,model,shoes,inspector,pizza} from './art.js'
+import {FREE_AFTER,nextFree,sparkDelay,perks,level,perkValue,options,bonus,value,TOTAL,initial,gear,collect,full,startSort,duration,price,available,buy,advance,rigs,sets,remaining,throughput,branches,editions,AUTO,VAC} from './game.js'
 import speaker from 'lucide-static/icons/volume-2.svg'
 import muted from 'lucide-static/icons/volume-x.svg'
 import timerIcon from 'lucide-static/icons/timer.svg'
@@ -29,6 +29,8 @@ function timeSpan(seconds){
 const key='twenty-billion-lego-v1'
 let s=initial()
 try{Object.assign(s,JSON.parse(localStorage.getItem(key)))}catch{}
+// Older saves have only the original eight permanent upgrades.
+s.perks=perks.map((_,i)=>s.perks[i]??0)
 let dirty=false,pointer=null,noticeTimer,saveTimer
 function changed(){
   dirty=true
@@ -97,7 +99,7 @@ function hud(){
   else if(goal)message='<span>'+next.name+' · <b>'+fmt(next.at-s.sold)+'</b> to sort</span>'
   else message=nextGoal()||(g.vac?'Auto vacuum · Hold to speed up':s.sold<200&&!cooldown?'Tap sparkles for a boost':'')
   html('message',message)
-  if(scene.update(s.sold/TOTAL))shine()
+  if(scene.update(s.sold/TOTAL,s.digs))shine()
   changed()
 }
 let cooldown=0
@@ -157,10 +159,12 @@ function pick(active){
   let y=active?pointer.y:rect.height*(.5+.093*Math.cos(s.elapsed*2))
   const spark=active&&targets.some(([u,v])=>Math.hypot(x-u*rect.width,y-v*rect.height)<Math.max(37,rect.height*.064)*perkValue(s,10)/100)
   if(spark&&!cooldown&&!s.boost){
-    s.boost=perkValue(s,9);cooldown=24;shine();burst(x,y+rect.top);chime(800)
+    s.boost=perkValue(s,9);cooldown=sparkDelay(s);shine();burst(x,y+rect.top);chime(800)
   }
   const n=collect(s)
   if(!n)return
+  // Record excavation independently of animation quality or motion settings.
+  const lifted=scene.dig?.(x,y,n,s.rig,active)
   const trayRect=$('bin').getBoundingClientRect()
   const tx=trayRect.left+trayRect.width/2,ty=trayRect.top+trayRect.height/2-rect.top
   if(s.motion){
@@ -172,7 +176,7 @@ function pick(active){
       const a=i*2.4+s.elapsed
       const r=i===0&&!g.vac?0:radius*Math.sqrt((i+1)/count)
       const px=x+r*Math.cos(a),py=y+r*Math.sin(a)+(g.vac?28:0)
-      const b=scene.nearest(px,py)
+      const b=lifted?.[i]??scene.nearest(px,py)
       if(scene.fly)scene.fly(b,b?.x??px,b?.y??py,g.vac?x:tx,g.vac?y:ty,g.vac,i/count,s.rig)
       else if(i<4)float(block(),px,py+rect.top,tx-px,ty-py)
     }
@@ -335,12 +339,15 @@ function perkText(i,n){
   if(i===9)return n+'s'
   return (i===5||i===6?'+':'')+n+'%'
 }
-const categories=['Gear','Sales','Boosts']
-const groups=[[0,1,2,3],[4,5,6],[7,8,9,10,11]]
-const icons=[coin,tray,trophy,hand,spark,timerIcon,magnet,motor]
+const categories=['Gear','Sales','Boosts','Extras']
+const groups=[[0,1,2,3],[4,5,6],[7,8,9,10,11],[12,13,14]]
+const icons=[coin,tray,trophy,hand,spark,timerIcon,magnet,motor,shoes,inspector,pizza]
 function perkRow(i){
   const p=perks[i-4],n=level(s,i),v=perkValue(s,i)
   const max=n===p.tiers.length
+  if(p.effect)return `<div class="item perk extra"><div class="perkIcon">${icons[i-4]}</div>
+    <div><h3>${p.name}</h3><p>${p.info}</p><small>${p.effect}</small></div>
+    <button data-buy="${i}" class="buy green" ${available(s,i)?'':'disabled'}>${max?'Owned':money(price(s,i))}</button></div>`
   const locked=i===11&&s.rig<VAC
   return `<div class="item perk"><div class="perkIcon">${icons[i-4]}</div>
     <div><h3>${p.name} <small>${n}/${p.tiers.length}</small></h3>
@@ -382,7 +389,8 @@ function shop(tab=0,previous=0){
   const details=[
     forecast+rows+step+`<p class="center">${s.work>=FREE_AFTER-60?freeLabel()+'<br>':''}${g.vac?'Vacuum and auto-sort active':g.auto?'Auto-sort active · Hands-free vacuum at tool 6':'Auto-sort at tool 3 · Hands-free vacuum at tool 6'}</p>`,
     `<div class="summary">Full tray <em>${money(value({...s,tray:g.capacity}))}</em></div>`+groups[1].map(perkRow).join('')+preview,
-    `<div class="summary">Manual speed <em>${rate(speed/baseline)}× starting pace</em></div>`+groups[2].map(perkRow).join('')
+    `<div class="summary">Manual speed <em>${rate(speed/baseline)}× starting pace</em></div>`+groups[2].map(perkRow).join(''),
+    `<div class="summary">Extras equipped <em>${groups[3].filter(i=>level(s,i)).length} / 3</em></div>`+groups[3].map(perkRow).join('')
   ]
   openPanel('Upgrades',`<div class="row"><div><div class="label">Tool ${s.rig+1} of ${rigs.length}</div><h3>${rigs[s.rig]}</h3></div><em class="stat" title="${money(s.money)}">${money(s.money)}</em></div>
     <div class="tabs">${tabs}</div>${details[tab]}
@@ -394,6 +402,7 @@ function shop(tab=0,previous=0){
       const previous=throughput(s)
       const oldDuration=duration(s)
       if(!buy(s,i))return
+      if(i===14&&cooldown){cooldown=Math.max(0,cooldown-perks[i-4].step);if(!cooldown)shine()}
       if(s.sort)s.sort*=Math.min(1,duration(s)/oldDuration)
       if(s.rig>=AUTO&&full(s))startSort(s)
       chime(620);buzz(12);hud();save()
@@ -438,8 +447,8 @@ function settings(){
     <p>${exact(s.sold)} pieces sold · $${exact(s.money)} available</p>
     <div class="options">${[['muted','Sound',!s.muted],['motion','Animation',s.motion],['haptics','Vibration',s.haptics]].map(([id,name,on])=>`<button data-toggle="${id}">${name}<em>${on?'On':'Off'}</em></button>`).join('')}</div>
     <h3>How to play</h3>
-    <p>Hold or drag over the pile to fill your tray. Grab a sparkle for ${perkValue(s,9)} seconds of faster collecting. Sort &amp; Sell pays ${perkText(4,perkValue(s,4))} per piece, plus any full-tray and collector bonuses.</p>
-    <p>Use Gear to increase carrying capacity, pickup size and sorting speed. Sales and Boosts improve every tool. Auto-sort sells full trays. Vacuums keep gathering while you play. Hold to speed them up.</p>
+    <p>Hold or drag over the pile to fill your tray. Keep digging in one spot to expose the lower layers. The game saves your digging marks. Grab a sparkle for ${perkValue(s,9)} seconds of faster collecting. Sort &amp; Sell pays ${perkText(4,perkValue(s,4))} per piece, plus any full-tray and collector bonuses.</p>
+    <p>Use Gear to increase carrying capacity, pickup size and sorting speed. Sales, Boosts and Extras improve every tool. Auto-sort sells full trays. Vacuums keep gathering while you play. Hold to speed them up.</p>
     <p>Work for four minutes without an upgrade and your next sale fits a free one. It improves your lowest gear level, unlocks the next tool when all three are maxed, or adds Overdrive to a fully upgraded Quantum vacuum. Each upgrade restarts the timer.</p>
     <p>Workshop estimates assume continuous collecting, immediate sales and no temporary boosts or future upgrades. Each tray upgrade also cuts handling time.</p>
     <p>On a keyboard, hold Space to pick up and press S to sell.</p>

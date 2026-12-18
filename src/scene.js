@@ -7,6 +7,8 @@ import pile from './pile.json'
 const {size,poses:positions}=pile
 
 const palette=[0xff3025,0xff2317,0x0785ff,0x1260ee,0xffcb02,0xffda09,0x05bf58,0x00aa47,0xff7410,0xf9f4e6,0xf7fbff,0x922ce4,0x08c8cb,0xff3548,0x20314a]
+// Patch keys use the reference projection, with 58 cells per view height.
+const patchKey=(x,y)=>Math.floor((y+1)*29)*128+Math.floor((x+2)*29)
 const shapes={}
 function brick(l,w){
   const key=l+','+w
@@ -66,7 +68,7 @@ export function warehouse(canvas){
   canvas.before(backdrop)
   backdrop.className='backdrop'
   const ctx=backdrop.getContext('2d',{alpha:false})
-  // Both snapshots are taken only when the view or inventory stage changes.
+  // Snapshots are taken only when the view or inventory stage changes.
   // Each moving brick uncovers its own pixels of the interior.
   const inside=document.createElement('canvas'),rest=document.createElement('canvas')
   const interior=inside.getContext('2d',{alpha:false}),still=rest.getContext('2d',{alpha:false})
@@ -74,7 +76,11 @@ export function warehouse(canvas){
   renderer.shadowMap.type=T.PCFShadowMap
   const scene=new T.Scene(),camera=new T.PerspectiveCamera(34,1,1,105)
   scene.background=new T.Color('#344665')
-  room(scene)
+  const slab=room(scene).clone()
+  slab.receiveShadow=false
+  slab.visible=false
+  const bed=document.createElement('canvas')
+  const lower=bed.getContext('2d',{alpha:false})
   const fillReserves=reserves(scene,palette)
   const source=new T.WebGLRenderTarget(1,1,{depthTexture:new T.DepthTexture(1,1),samples: 2})
   const post=new T.Scene(),ortho=new T.OrthographicCamera(-1,1,1,-1,0,1)
@@ -105,6 +111,7 @@ export function warehouse(canvas){
   const groups={},bricks=[]
   const front=new T.Scene(),flying=[]
   const surface=new T.Scene()
+  surface.add(slab)
   const color=new T.Color()
   const flightMat=new T.MeshPhongMaterial({shininess:30,emissive:0x1b1b1b})
   const surfaceMat=mat.clone()
@@ -121,11 +128,20 @@ export function warehouse(canvas){
   let seed=78
   const random=()=>((seed=seed*16807%2147483647)/2147483647)
   const dummy=new T.Object3D()
+  // Each 3D pose belongs to a permanent patch, measured in one fixed
+  // projection. Changing phone orientation never moves the saved patches.
+  const reference=new T.PerspectiveCamera(45,1,1,105)
+  reference.position.set(0,15.55,22.4)
+  reference.lookAt(0,4.72,0)
+  reference.updateMatrixWorld()
   for(const [order,[l,w,x,y,z]] of positions.entries()){
     const key=l+','+w
     const group=groups[key]??={geometry:brick(l,w),count:0}
     group.count++
-    bricks.push({group,position:new T.Vector3(x/1000,y/1000,z/1000),
+    const position=new T.Vector3(x/1000,y/1000,z/1000)
+    const p=position.clone().project(reference)
+    const patch=patchKey(p.x,p.y)
+    bricks.push({group,position,patch,
       order,color:palette[Math.floor(random()*palette.length)]})
   }
   dummy.scale.setScalar(size)
@@ -148,6 +164,8 @@ export function warehouse(canvas){
     front.add(g.stream)
   }
   let stage=-1,level=-1,width=0,height=0,cols,rows,grid
+  const patches=new Map()
+  let digs
   const tile=40
   const clamp=T.MathUtils.clamp
   const col=x=>clamp(Math.floor(x/tile),0,cols-1)
@@ -226,11 +244,77 @@ export function warehouse(canvas){
     ctx.drawImage(layer,0,0)
     ctx.restore()
   }
+  function pose(b){
+    if(b.matrix)return
+    dummy.position.copy(b.position)
+    dummy.quaternion.fromArray(positions[b.order],5).normalize()
+    dummy.updateMatrix()
+    b.matrix=dummy.matrix.clone()
+    b.rotation=dummy.quaternion.clone()
+  }
+  // Bake a second, much deeper cross section. Use only the foreground
+  // lighting, the floor and a sparse layer of the original settled poses.
+  function bakeBed(sorted){
+    slab.visible=true
+    for(const g of batches)g.shell.count=0
+    contact.count=0
+    for(const b of sorted){
+      if(b.order>=Math.min(300,level*.18))continue
+      pose(b)
+      const mesh=b.group.shell
+      mesh.setMatrixAt(mesh.count,b.matrix)
+      mesh.setColorAt(mesh.count++,color.setHex(b.color).multiplyScalar(.62))
+    }
+    drawSurface()
+    lower.drawImage(canvas,0,0)
+    slab.visible=false
+  }
+  function uncover(id,refresh=true){
+    const patch=patches.get(id)
+    if(!patch)return
+    const depth=digs[id]
+    // Reveal real lower bricks along the irregular outlines of lifted
+    // pieces. The exposed lip casts a deeper shadow as the hole grows.
+    for(const b of patch){
+      still.save()
+      still.clip(b.path)
+      // Expose each silhouette at a different depth, with no fading
+      // between unrelated pieces in the two layers.
+      const deep=depth>=2.5+(b.order%13)*.25
+      still.drawImage(deep?bed:inside,0,0)
+      still.globalAlpha=deep ? .37 : Math.min(.54,.27+depth*.08)
+      still.fillStyle='#08142b'
+      still.fillRect(0,0,rest.width,rest.height)
+      still.restore()
+      if(refresh&&!b.lifted)reveal(b,rest)
+    }
+  }
+  function dig(x,y,n,rig,active){
+    if(!grid)return
+    // The first pieces come out individually. Later grabs cut wider paths,
+    // while the centre of a sustained sweep gradually reaches the floor.
+    const lifted=[]
+    const cuts=active?Math.min(n,2+Math.floor(rig/4)):1
+    const radius=height*(.016+.004*rig)
+    for(let i=0;i<cuts;i++){
+      const a=i*2.4+(x+y)*.07
+      const r=radius*Math.sqrt(i/cuts)
+      const b=nearest(x+Math.cos(a)*r,y+Math.sin(a)*r,true)
+      if(!b)continue
+      const id=b.patch,depth=digs[id]||0
+      if(depth>=8)continue
+      if(!b.busy&&!depth)lifted.push(b)
+      digs[id]=depth ? Math.min(8,depth+(active ? .5 : .125)) : 1
+      uncover(id)
+    }
+    return lifted
+  }
   const projected=new T.Vector3()
   function render(){
     resetParticles()
     for(const g of batches)g.base.count=g.shadow.count=g.shell.count=0
     cols=Math.ceil(width/tile);rows=Math.ceil(height/tile)
+    patches.clear()
     if(grid)for(const cell of grid)for(const b of cell)b.path=null
     grid=Array.from({length:cols*rows},()=>[])
     contact.count=0
@@ -260,13 +344,7 @@ export function warehouse(canvas){
         depths[id]=Math.min(depths[id],b.depth)
       }
       const g=b.group
-      if(!b.matrix){
-        dummy.position.copy(b.position)
-        dummy.quaternion.fromArray(positions[b.order],5).normalize()
-        dummy.updateMatrix()
-        b.matrix=dummy.matrix.clone()
-        b.rotation=dummy.quaternion.clone()
-      }
+      pose(b)
       if(exposed){
         b.contactMatrix=null
         if(b.position.y<.28){
@@ -298,8 +376,17 @@ export function warehouse(canvas){
     drawSurface()
     still.drawImage(inside,0,0)
     still.drawImage(canvas,0,0)
+    if(level){
+      indexSurface()
+      for(const cell of grid)for(const b of cell){
+        if(!patches.has(b.patch))patches.set(b.patch,[])
+        patches.get(b.patch).push(b)
+      }
+      if(contact.instanceColor)contact.instanceColor.array.fill(1,0,contact.count*3)
+      bakeBed(sorted)
+      for(const id of patches.keys())if(digs[id])uncover(id,false)
+    }
     ctx.drawImage(rest,0,0)
-    if(level)indexSurface()
     renderer.clear()
   }
   function resize(force=false){
@@ -308,7 +395,7 @@ export function warehouse(canvas){
     width=w;height=h
     const ratio=Math.min(Math.max(1,devicePixelRatio),2,Math.sqrt(1100000/(width*height)))
     renderer.setSize(width*ratio,height*ratio,false)
-    for(const layer of [backdrop,inside,rest]){
+    for(const layer of [backdrop,inside,rest,bed]){
       layer.width=canvas.width;layer.height=canvas.height
     }
     source.setSize(canvas.width,canvas.height)
@@ -393,7 +480,8 @@ export function warehouse(canvas){
   }
   function lift(b,start,rig){
     b.lifted=true
-    reveal(b,inside)
+    // Loose neighbours roll back into the rim. Excavated pieces stay gone.
+    if(!digs[b.patch])reveal(b,inside)
     refill.push({b,start:start+490+random()*440+rig*18,drift:(random()-.5)*.65,spin:random()-.5})
   }
   function settle(now){
@@ -403,7 +491,7 @@ export function warehouse(canvas){
     for(let i=refill.length-1;i>=0;i--){
       const {b,start,drift,spin}=refill[i]
       if(now<start)continue
-      if(now>=start+380){
+      if(digs[b.patch]||now>=start+380){
         b.busy=b.lifted=false
         reveal(b,rest)
         refill.splice(i,1)
@@ -485,15 +573,56 @@ export function warehouse(canvas){
       else wakeTimer=setTimeout(animate,next-now-12)
     }
   }
+  function nearest(x,y,cut=false){
+    if(!grid)return
+    let nearest,dist=Infinity
+    const cx=col(x),cy=row(y)
+    // Expand one ring at a time until no unvisited cell can beat the hit.
+    for(let k=0;k<Math.max(cols,rows);k++){
+      for(let r=Math.max(0,cy-k);r<=Math.min(rows-1,cy+k);r++){
+        for(let c=Math.max(0,cx-k);c<=Math.min(cols-1,cx+k);c++){
+          if(Math.max(Math.abs(c-cx),Math.abs(r-cy))!==k)continue
+          for(const b of grid[r*cols+c]){
+            if((b.busy&&!cut)||b.x<0||b.x>=width||b.y<0||b.y>=height)continue
+            const depth=digs[b.patch]||0
+            // Keep opening the rim as the middle empties.
+            const penalty=cut ? (depth>=8 ? .135 : Math.sqrt(depth)*.038) : Math.min(.145,depth*.023)
+            const d=(x-b.x)**2+(y-b.y)**2+(height*penalty)**2
+            if(d<dist){nearest=b;dist=d}
+          }
+        }
+      }
+      if(dist<=(k*tile)**2)break
+    }
+    return nearest
+  }
   new ResizeObserver(()=>resize()).observe(canvas)
   canvas.addEventListener('webglcontextrestored',()=>resize(true))
   return {
-    update(progress){
+    dig,
+    nearest,
+    update(progress,history){
       // Preserve the sense of an immense reserve while the foreground thins.
-      const cleared=.4*Math.log1p(progress*1000000)/Math.log1p(1000000)+.6*progress
+      // The first broad shift comes at about 230 pieces sold, then the
+      // intervals grow with the player’s tools.
+      const cleared=.4*Math.log1p(progress*2e8)/Math.log1p(2e8)+.6*progress
       const step=Math.floor(cleared*40)
       const next=progress>=1?0:Math.round(positions.length*(1-step/40))
-      if(level!==next){stage=step;level=next;if(width>1)render();return true}
+      if(level!==next||digs!==history){
+        // As a new layer is exposed some loose pieces settle into old
+        // depressions. Concentrated digging leaves the deepest cuts.
+        if(digs===history&&step>stage){
+          for(const id in digs){
+            const d=digs[id]*.65**(step-stage)
+            if(d<.5)delete digs[id]
+            else digs[id]=Math.round(d*8)/8
+          }
+        }
+        digs=history
+        stage=step;level=next
+        if(width>1)render()
+        return true
+      }
     },
     moveTool,
     samples(count){
@@ -530,30 +659,45 @@ export function warehouse(canvas){
         ctx.drawImage(rest,0,0)
         renderer.clear()
       }
-    },
-    nearest(x,y){
-      if(!grid)return
-      let nearest,dist=Infinity
-      const cx=col(x),cy=row(y)
-      // Expand one ring at a time until no unvisited cell can beat the hit.
-      for(let k=0;k<Math.max(cols,rows);k++){
-        for(let r=Math.max(0,cy-k);r<=Math.min(rows-1,cy+k);r++){
-          for(let c=Math.max(0,cx-k);c<=Math.min(cols-1,cx+k);c++){
-            if(Math.max(Math.abs(c-cx),Math.abs(r-cy))!==k)continue
-            for(const b of grid[r*cols+c]){
-              if(b.busy||b.x<0||b.x>=width||b.y<0||b.y>=height)continue
-              const d=(x-b.x)**2+(y-b.y)**2
-              if(d<dist){nearest=b;dist=d}
-            }
-          }
-        }
-        if(dist<=(k*tile)**2)break
-      }
-      return nearest
     }
   }
 }
 function fallback(canvas){
   canvas.classList.add('fallback')
-  return {update:p=>canvas.style.opacity=p===1?0:1,nearest:()=>({color:palette[Math.floor(Math.random()*palette.length)]})}
+  // With a static warehouse photo, use the same saved coordinates to
+  // shade the worked area. Redraw only on a pickup or a viewport change.
+  const ctx=canvas.getContext('2d')
+  let digs
+  function draw(){
+    if(!ctx||!digs)return
+    const w=canvas.width=canvas.clientWidth,h=canvas.height=canvas.clientHeight
+    const unit=Math.max(h,w*.6)/58
+    for(const key in digs){
+      const x=w/2+(key%128-57.5)*unit
+      const y=h/2+(28.5-Math.floor(key/128))*unit
+      const r=unit*(1.5+Math.sqrt(digs[key])*.75)
+      const shade=ctx.createRadialGradient(x,y,0,x,y,r)
+      shade.addColorStop(0,'#07132877')
+      shade.addColorStop(1,'#07132800')
+      ctx.fillStyle=shade
+      ctx.fillRect(x-r,y-r,2*r,2*r)
+    }
+  }
+  new ResizeObserver(draw).observe(canvas)
+  return {
+    update(progress,history){
+      canvas.style.opacity=progress===1?0:1
+      if(history!==digs){digs=history;draw();return true}
+    },
+    dig(x,y){
+      const w=canvas.clientWidth,h=canvas.clientHeight
+      const scale=Math.max(h,w*.6,1)
+      const key=patchKey((x*2-w)/scale,(h-y*2)/scale)
+      const depth=digs[key]||0
+      if(depth>=8)return
+      digs[key]=depth+1
+      draw()
+    },
+    nearest:()=>({color:palette[Math.floor(Math.random()*palette.length)]})
+  }
 }

@@ -208,7 +208,7 @@ p:last-child{margin-bottom:0}
   .dots{font-size:9px}
 }
 @media(max-width:370px){
-  .item:not(.featured) .art{display:none}
+  .item:not(.featured,.extra) .art{display:none}
   .dots{font-size:8px}
   .card{font-size:11px}
 }
@@ -282,3 +282,15 @@ dialog.shop .tabs{position:sticky;top:0;z-index:1;box-shadow:0 0 0 3px #263c5f}
 @media(max-width:410px){#wallet.wide #money{font-size:14px}}
 .gift+.gift{border-top:1px solid #445878;margin-top:8px;padding-top:8px}
 .paused .spark:before,.paused .spark:after,.paused #message .art{animation-play-state:paused}
+.extra .perkIcon .art{width:100%}
+@media(max-width:460px){
+  .tabs button{font-size:15px;padding:0 2px}
+  .tabs .canBuy:after{margin-left:3px;width:6px;height:6px}
+  .extra .buy{min-width:62px;padding-inline:8px}
+}
+@media(max-width:370px){
+  .tabs button{font-size:13px}
+  .extra .perkIcon{display:grid;width:28px}
+  .extra .buy{min-width:58px;padding-inline:5px;font-size:15px}
+  .item.extra h3{font-size:15px}
+}
