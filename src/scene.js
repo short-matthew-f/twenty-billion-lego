@@ -1,3 +1,4 @@
+import {walkingFloor} from './floor.js'
 import {brickRoller} from './roller.js'
 import {chapter} from './expedition.js'
 import {ROLLER,VAC} from './game.js'
@@ -81,6 +82,8 @@ export function warehouse(canvas){
   const scene=new T.Scene(),camera=new T.PerspectiveCamera(34,1,1,105)
   scene.background=new T.Color('#344665')
   const building=room(scene)
+  const fixtures=scene.children.slice()
+  let floor,walking=false,dirtyFloor=false
   const slab=building.slab.clone()
   let phase=-1,opened=false
   slab.receiveShadow=false
@@ -275,7 +278,8 @@ export function warehouse(canvas){
     lower.drawImage(canvas,0,0)
     slab.visible=false
   }
-  function uncover(id,refresh=true){
+  function uncover(id,refresh=true,selected){
+    if(walking){floor.cut(id,selected);dirtyFloor=true;return}
     const patch=patches.get(id)
     if(!patch)return
     const depth=digs[id]
@@ -317,13 +321,13 @@ export function warehouse(canvas){
     for(const b of donors.slice(0,Math.min(32,256-flying.length))){
       if(!digs[b.patch]){
         digs[b.patch]=1
-        uncover(b.patch)
+        uncover(b.patch,true,b)
       }
       if(!current.motion)continue
       b.busy=true
       flying.push({b,x:b.x,y:b.y,toX:x+(random()-.5)*r*.68,toY:y+random()*r*.33,
         start:now+(y-b.y)*220/r+random()*70,slide:true,spin:random()*6-3,
-        size:size*height/(b.depth*shader.uniforms.frustum.value.y)})
+        size:walking?b.pixelSize:size*height/(b.depth*shader.uniforms.frustum.value.y)})
     }
     if(current.motion)animate()
   }
@@ -346,13 +350,22 @@ export function warehouse(canvas){
       if(depth>=8)continue
       if(!b.busy&&!depth)lifted.push(b)
       digs[id]=depth ? Math.min(8,depth+(active ? (deep?1.5:.5) : .125)) : 1
-      uncover(id)
+      uncover(id,true,b)
     }
     if(active)collapse(x,y,steepest,lifted)
     return lifted
   }
   const projected=new T.Vector3()
+  function walkView(){
+    dirtyFloor=false
+    const visible=floor.paint(renderer,ctx)
+    for(const cell of grid)cell.length=0
+    for(const b of visible)grid[row(b.y)*cols+col(b.x)].push(b)
+    paintSet(current,false,floor)
+    if(nozzle.visible||flying.length)animate()
+  }
   function render(){
+    for(const {b} of [...flying,...refill])b.busy=b.lifted=false
     resetParticles()
     for(const g of batches)g.base.count=g.shadow.count=g.shell.count=0
     cols=Math.ceil(width/tile);rows=Math.ceil(height/tile)
@@ -361,6 +374,13 @@ export function warehouse(canvas){
     grid=Array.from({length:cols*rows},()=>[])
     contact.count=0
     contact.instanceMatrix.clearUpdateRanges()
+    if(walking){
+      building.update(phase,opened)
+      floor.prepare(level,current,stage,phase,opened)
+      floor.resize(width,height)
+      walkView()
+      return
+    }
     const sorted=[]
     for(const b of bricks){
       if(b.order>=level)break
@@ -437,7 +457,7 @@ export function warehouse(canvas){
     const w=canvas.clientWidth,h=canvas.clientHeight
     if(!w||!h||(!force&&width===w&&height===h))return
     width=w;height=h
-    const ratio=Math.min(Math.max(1,devicePixelRatio),2,Math.sqrt(1100000/(width*height)))
+    const ratio=Math.min(Math.max(1,devicePixelRatio),2,Math.sqrt((walking?490000:1100000)/(width*height)))
     renderer.setSize(width*ratio,height*ratio,false)
     for(const layer of [backdrop,inside,rest,bed]){
       layer.width=canvas.width;layer.height=canvas.height
@@ -528,7 +548,7 @@ export function warehouse(canvas){
   function lift(b,start,rig){
     b.lifted=true
     // Loose neighbours roll back into the rim. Excavated pieces stay gone.
-    if(!digs[b.patch])reveal(b,inside)
+    if(!walking&&!digs[b.patch])reveal(b,inside)
     refill.push({b,start:start+490+random()*440+rig*18,drift:(random()-.5)*.65,spin:random()-.5})
   }
   function settle(now){
@@ -538,6 +558,7 @@ export function warehouse(canvas){
     for(let i=refill.length-1;i>=0;i--){
       const {b,start,drift,spin}=refill[i]
       if(now<start)continue
+      if(walking){b.busy=b.lifted=false;refill.splice(i,1);continue}
       if(digs[b.patch]||now>=start+380){
         b.busy=b.lifted=false
         reveal(b,rest)
@@ -689,6 +710,27 @@ export function warehouse(canvas){
   return {
     dig,
     nearest,
+    get walking(){return walking},
+    switchView(on){
+      if(on===walking)return
+      if(on)floor??=walkingFloor({bricks,batches,pose,parts:fixtures,palette,reference,size,plastic:surfaceMat})
+      walking=on
+      resize(true)
+    },
+    step(forward,right,turn,tilt){
+      const step=floor.move(forward,right,turn,tilt,current.motion)
+      walkView()
+      return step
+    },
+    focus(item){
+      floor.face(item)
+      walkView()
+      return floor.at
+    },
+    target(item){return floor.target(item)},
+    sparkles(spots){return floor.sparkles(spots)},
+    get location(){return floor?.at},
+    entry(){return floor.entry()},
     update(progress,history,state){
       current=state
       // Preserve the sense of an immense reserve while the foreground thins.
@@ -714,7 +756,8 @@ export function warehouse(canvas){
         if(width>1)render()
         return true
       }
-      if(width>1)paintSet(current)
+      if(walking&&dirtyFloor){walkView();return true}
+      if(width>1)paintSet(current,false,walking?floor:null)
     },
     moveTool,
     samples(count){
@@ -726,7 +769,7 @@ export function warehouse(canvas){
       if(!b||flying.length>=256)return
       if(vac){lastPull=performance.now();moveTool(toX,toY,rig)}
       b.busy=true
-      flying.push({b,rig,x,y,toX,toY,start:performance.now()+offset*(vac?144:116),arc:(offset-.45)*(vac?35:106),size:size*height/(b.depth*shader.uniforms.frustum.value.y),vac,spin:Math.random()>.5?1:-1})
+      flying.push({b,rig,x,y,toX,toY,start:performance.now()+offset*(vac?144:116),arc:(offset-.45)*(vac?35:106),size:walking?b.pixelSize:size*height/(b.depth*shader.uniforms.frustum.value.y),vac,spin:Math.random()>.5?1:-1})
       animate()
     },
     pause(paused){
@@ -748,7 +791,7 @@ export function warehouse(canvas){
       if(nozzle.visible||refill.length||flying.length){
         for(const {b} of [...flying,...refill])b.busy=b.lifted=false
         resetParticles()
-        ctx.drawImage(rest,0,0)
+        if(!walking)ctx.drawImage(rest,0,0)
         renderer.clear()
       }
     }

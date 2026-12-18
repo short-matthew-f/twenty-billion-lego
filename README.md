@@ -6,6 +6,14 @@ Clear a storage unit with 20 billion bricks. Hold or drag to gather bricks, chas
 
 Keep picking in the same spot to carve a hollow. A few loose pieces tumble back, but the hollow stays after a sale and is saved with your run. Sweep across the pile to cut a wider path. As the whole pile drops, loose bricks soften older marks. The first broad change comes after roughly 230 pieces sold.
 
+## Walking around the storage unit
+
+Tap **Walk** to step onto the warehouse floor. Drag the thumbstick to move across the floor or climb the pile. Swipe across the scene to look around. Tap bricks to pick them up, or hold and drag to dig. The map shows your position and facing direction. **Find** turns you toward the current buried discovery. **Pile** turns you back toward the heap between discoveries.
+
+The showroom entrance is behind your starting position. Turn toward it and choose **Enter showroom**. Close the showroom to return to the same spot in the unit. **Overhead** returns to the original view. Both views share the same tray, equipment, dig marks and discoveries. Walking requires WebGL 2.
+
+On a keyboard, press V to switch views. Walk with WASD, turn and look with the arrows, face your target with F, hold Space to collect and press E to sell while walking.
+
 ## Buried collector sets
 
 Look for a piece of a model peeking out beneath a gold arrow. Hold over it or dig around its edges to uncover more. The first set is near the centre of the pile. Each later set is deeper and has its own position. Check Sets for your current discovery and the distance to the next layer.
@@ -41,7 +49,7 @@ After 30 seconds of work without an upgrade, the game can show the next affordab
 
 Any paid or free upgrade restarts the four-minute timer. It counts pickup, sorting, short pauses of up to five seconds between grabs and hands-free vacuum operation. It pauses in menus and hidden tabs and saves with your progress.
 
-On a keyboard, hold Space with the play area focused and press S to sell. Progress saves in this browser on this device. Menus and background tabs pause the game.
+In the overhead view, hold Space with the play area focused and press S to sell. Progress saves in this browser on this device. Menus and background tabs pause the game.
 
 ## Install
 
@@ -62,6 +70,7 @@ Open http://localhost:4173/. GitHub Pages publishes the generated `docs/` direct
 - `npm test` checks sales, progression, final counts and collector milestones.
 - `npm run balance` simulates different input, shopping and boost frequencies. It reports sets recovered and the median and longest stretches between upgrades, counting time to the first purchase and from the last upgrade to the finish. Only actual upgrades count. The 4–6 hour target assumes regular shopping. Runs without purchases are included to test long gaps.
 - `npx playwright install chromium` and `node test/browser.js` exercise the game with an isolated local server, including an offline reload and a late-game save. Set `WEBKIT=1` for WebKit with the corresponding browser installed.
+- `node test/walk.js` exercises walking, turning, collecting, returning from the showroom, a late-game vacuum, rotation and idle rendering. It also supports `WEBKIT=1`.
 - `node test/explore.js` checks the roller, landslides, scanner, showroom, Bay 20, train and final sweep with isolated saves. It supports `WEBKIT=1` as well.
 - `node test/dig.js` checks local changes to the pile with motion disabled, older saves, sale and reload, screen rotation, all three Extras and resetting.
 - `node test/performance.js` instruments WebGL and game animation callbacks in a 390 × 844 Chromium viewport at 2× density. Set `DPR=3` for a higher density. It checks geometry per frame during collection, verifies that digging marks remain when bricks settle and checks that the game sleeps when idle, in a menu or after a simulated visibility change. Frame counts depend on the machine and graphics driver.
@@ -71,6 +80,8 @@ Open http://localhost:4173/. GitHub Pages publishes the generated `docs/` direct
 
 The renderer builds the room at startup, when the view changes at 40 inventory milestones, and when a new warehouse area opens. It caches the resting surface, the bricks underneath and a deeper layer near the floor. A sparse map stores digging depth in fixed pile coordinates so that the marks stay in place after rotation. An extra rendering pass records which pixels belong to each brick. That lets a grab uncover the exact patch underneath a piece. A grid finds nearby visible bricks. Only moving pieces and active tools need new 3D frames. A slide checks nearby cells and moves at most 32 bricks. The showroom renders on entry, resize, movement and brief train rides, and releases its renderer on exit. The vacuum can reduce its visible stream on slower devices without affecting the number of pieces collected or sold. The current collector model is built from the album design and rendered once at display size. A 15-section mask and the silhouettes of surrounding bricks control what you see as you dig.
 
-The 3D layer has a 1.1 megapixel budget. Text and controls keep the browser’s native resolution. The game wakes for pickup, sorting and countdown events. The browser handles small idle animations such as the sparkle glints.
+Walking uses the same settled brick positions, a height grid for footing and a separate perspective camera. The game batches the walls and racks, culls covered bricks and limits fully modelled studs to the closest 480 visible bricks. Movement updates at up to 30 frames per second with a 490,000-pixel budget. The view rests between movement and digging events.
+
+The overhead 3D layer has a 1.1 megapixel budget. Text and controls keep the browser’s native resolution. The game wakes for pickup, sorting and countdown events. The browser handles small idle animations such as the sparkle glints.
 
 An independent fan game. LEGO is a trademark of the LEGO Group, which does not sponsor, authorize or endorse this game. Third-party licenses are included in [licenses.txt](docs/licenses.txt).

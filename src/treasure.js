@@ -65,31 +65,33 @@ export function treasure(canvas,renderer,geometry,cover){
   arrow.hidden=layer.hidden=true
   const ctx=layer.getContext('2d'),image=sprite.getContext('2d')
   let last='',cached=-1
-  return function paint(state,force=false){
+  return function paint(state,force=false,floor=null){
     const item=peekingSet(state)
     const mask=item?.pattern?state.trace:state.exposed
     if(!item){arrow.hidden=layer.hidden=true;last='';return}
     const {clientWidth:w,clientHeight:h}=canvas.parentElement
     if(!w||!h)return
-    const key=[item.id,mask,w,h,state.mode].join()
+    const {x,y,size,hidden}=floor?floor.target(item):site(item,w,h)
+    if(hidden){arrow.hidden=layer.hidden=true;return}
+    const ready=uncovered(state,item)===1
+    layer.hidden=false
+    arrow.hidden=ready
+    Object.assign(layer.style,{left:(x-size/2)+'px',top:(y-size/2)+'px',width:size+'px',height:size+'px'})
+    arrow.style.left=x+'px'
+    arrow.style.top=y-size*(mask ? .39 : .20)+'px'
+    // Walking only moves the cached sprite. Rebuild its mask on excavation.
+    const key=[item.id,mask,w,h,state.mode,!!floor].join()
     if(last===key&&!force)return
     last=key
-    const {x,y,size}=site(item,w,h)
-    const d=Math.ceil(size*Math.min(devicePixelRatio,2))
+    const d=Math.ceil((floor?196:size)*Math.min(devicePixelRatio,2))
     if(cached!==item.id||sprite.width!==d){
       sprite.width=sprite.height=d
       miniature(renderer,geometry,item,image)
       cached=item.id
     }
     layer.width=layer.height=d
-    layer.hidden=false
-    Object.assign(layer.style,{left:(x-size/2)+'px',top:(y-size/2)+'px',width:size+'px',height:size+'px'})
-    const ready=uncovered(state,item)===1
-    arrow.hidden=ready
     arrow.classList.toggle('lost',!!item.pattern)
     layer.classList.toggle('scan',state.mode===2)
-    arrow.style.left=x+'px'
-    arrow.style.top=y-size*(mask ? .39 : .20)+'px'
     const open=mask|(1<<7)
     ctx.save()
     if(!ready){
@@ -116,7 +118,7 @@ export function treasure(canvas,renderer,geometry,cover){
     ctx.shadowColor='#fff2ac'
     ctx.drawImage(sprite,0,0)
     ctx.restore()
-    if(!ready&&cover){
+    if(!ready&&cover&&!floor){
       ctx.globalCompositeOperation='destination-out'
       cover(ctx,x,y,size,(u,v)=>!(open&(1<<sectionAt(u,v))))
       ctx.globalCompositeOperation='source-over'

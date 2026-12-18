@@ -1,5 +1,5 @@
 const prefix='twenty-billion-lego-'
-const cacheName=prefix+'e9ac2a2742d5'
+const cacheName=prefix+'eeea17f41849'
 const files=["./","index.html","game.css","game.js","lilita.woff2","nunito.woff2","icon-180.png","icon-192.png","icon-512.png","maskable.png","manifest.webmanifest","warehouse.jpg"]
 self.addEventListener('install',event=>{
   event.waitUntil(caches.open(cacheName).then(cache=>cache.addAll(files.map(path=>new Request(path,{cache:'reload'})))).then(()=>self.skipWaiting()))

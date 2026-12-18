@@ -371,3 +371,39 @@ dialog.gallery{width:min(970px,100% - 2 * var(--pad));height:100dvh}
 }
 .findArrow.lost path:first-child{fill:#32e7ff;stroke:#09356b}
 .findArrow.lost path+path{stroke:#eaffff}
+
+#viewToggle,#facePile,#moveStick,#floorMap{position:absolute;touch-action:none;border:2px solid #91b7e6a1;background:#0c1b36e8;box-shadow:inset 0 2px #ffffff1c,0 3px 0 #061023,0 5px 10px #060b2077;color:white;pointer-events:auto}
+#viewToggle,#floorMap{top:calc(var(--top) + 146px)}
+#viewToggle,#facePile{border-radius:22px;font-size:14px;font-weight:900;min-height:42px;padding:7px 12px}
+#viewToggle{left:var(--pad)}
+#viewToggle svg,#facePile svg{display:inline-block;width:20px;height:20px;vertical-align:middle;margin-right:5px;color:var(--sky)}
+#floorMap{right:var(--pad);width:72px;border-radius:17px;overflow:hidden}
+#floorMap svg{display:block;width:100%}
+#moveStick,#facePile{bottom:calc(100% + 14px)}
+#moveStick{left:0;width:96px;aspect-ratio:1;border-radius:50%;background:#08163280;border:2px solid #cee4ffe0;box-shadow:0 2px 10px #06132caa,inset 0 0 0 8px #7fa7cc40;cursor:move}
+#moveStick span{display:grid;place-items:center;position:absolute;inset:23%;background:linear-gradient(#6189b9,#23446d);border:2px solid #d3ebff;border-radius:50%;box-shadow:0 3px 6px #081126aa;pointer-events:none}
+#moveStick svg{width:55%;height:55%}
+#facePile{right:0}
+.walking #play{cursor:crosshair}
+@media(max-width:700px){
+  #viewToggle,#floorMap{top:calc(var(--top) + 153px)}
+}
+@media(max-height:700px) and (orientation:portrait){
+  #viewToggle,#floorMap{top:calc(var(--top) + 147px)}
+  #viewToggle,#facePile{font-size:12px;min-height:36px;padding:5px 8px}
+  #moveStick{width:72px}
+  #floorMap{width:54px}
+  #facePile,#moveStick{bottom:calc(100% + 6px)}
+}
+@media(max-height:540px) and (orientation:landscape){
+  #viewToggle,#floorMap{top:calc(var(--top) + 64px)}
+  #moveStick{width:72px}
+  #floorMap{width:54px}
+  #facePile{right:98px}
+  #bay{left:36%}
+}
+.walking #notice{top:calc(var(--top) + 232px)}
+@media(max-height:540px){.walking #notice{top:calc(var(--top) + 75px);max-width:54%}}
+
+#showroomEntry{position:absolute;left:var(--door-x);translate:-50% -50%;margin-top:var(--top);padding:10px 13px;border:2px solid #adffff;box-shadow:0 3px 0 #061023,0 0 14px #43eafd88;border-radius:22px;background:#0b3558;color:#ebffff;white-space:nowrap;font-weight:900;font-size:14px}
+@media(max-width:460px){#showroomEntry{left:clamp(86px,var(--door-x),100% - 86px)}}

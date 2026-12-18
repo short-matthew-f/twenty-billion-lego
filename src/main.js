@@ -1,3 +1,4 @@
+import {navigation} from './navigation.js'
 import {finds,chapter,chapters,canOpen,depthFor,modes} from './expedition.js'
 import {hunt,keepFind,sweep,ROLLER,excavate} from './game.js'
 import {showroom} from './showroom.js'
@@ -54,14 +55,27 @@ for(const b of $('modes').children)b.onclick=()=>{
   hud();save();schedule()
 }
 const scene=warehouse($('room'))
+const nav=navigation(scene,{item:()=>peekingSet(s),release,shine,hud,notice,gallery,
+  footstep(){sound(128,.075,0,.034,'triangle');sound(460,.06,.025,.019,'triangle')}
+})
+const targetSite=item=>scene.walking?scene.target(item):site(item,play.clientWidth,play.clientHeight)
 const spots=[[.32,.41],[.68,.56],[.53,.32]]
 let targets=spots
 function shine(){
   const w=play.clientWidth,h=play.clientHeight
-  targets=spots.map(([u,v])=>{
+  targets=scene.walking?scene.sparkles(spots):spots.map(([u,v])=>{
     const brick=scene.nearest(u*w,v*h)
     return brick?.x!=null?[brick.x/w,brick.y/h]:[u,v]
   })
+  // Move existing glints during camera motion so their animations continue.
+  if(scene.walking&&!cooldown&&s.sold!==TOTAL&&$('shine').childElementCount===targets.length){
+    targets.forEach(([x,y],i)=>{
+      const star=$('shine').children[i]
+      star.style.left=x*100+'%';star.style.top=y*100+'%'
+    })
+    $('shine')._last=null
+    return
+  }
   html('shine',s.sold===TOTAL||cooldown?'':targets.map(([x,y],i)=>`<i class="spark" style="left:${x*100}%;top:${y*100}%;scale:${i===0?1.15:.82}"></i>`).join(''))
 }
 function freeLabel(){
@@ -113,12 +127,14 @@ function hud(){
   else if(target)message='<span>Dig under the <b>gold arrow</b></span>'
   else if(s.mode===2&&(sets[s.discovered]||finds[s.lost]))message='Next signal in '+fmt(Math.max(0,Math.min(depthFor(s,sets[s.discovered]),depthFor(s,finds[s.lost]))-s.sold-s.tray))+' pieces'
   else if(s.boost)message='⚡ '+perkValue(s,8)/100+'× pickup · '+Math.ceil(s.boost)+'s'
+  else if(scene.walking&&!s.sold&&!s.tray)message='Swipe to look · Hold to dig'
   else if(!s.sold&&!s.tray)message=hand+'<span><b>Hold or drag</b> to collect bricks</span>'
   else if(!s.sold)message='<span>At 2 per grab, that’s <b>10 billion grabs</b></span>'
   else if(bare&&s.money>=12)message='Spend your cash in <b>Upgrades</b>'
   else message=nextGoal()||(g.vac?'Auto vacuum · Hold to speed up':s.sold<200&&!cooldown?'Tap sparkles for a boost':'')
   html('message',message)
   if(scene.update(s.sold/TOTAL,s.digs,s))shine()
+  nav?.refresh()
   changed()
 }
 let cooldown=0
@@ -176,7 +192,7 @@ function celebrate(item,target){
   if(!item)return
   $('sets').classList.add('ready')
   chime(810);buzz([12,35,12])
-  burst(target.x,target.y+play.getBoundingClientRect().top)
+  if(!target.hidden)burst(target.x,target.y+play.getBoundingClientRect().top)
   notice(`<div class="gift">${model(item)}<div><div class="label">${item.pattern?'Lost &amp; found · '+s.lost+'/'+finds.length:'Collector set'}</div>${item.name}<br><em>${item.pattern?'Read the clue in Sets':'+'+money(bonus(s,item))}</em></div></div>`,2700)
   changed();save()
 }
@@ -186,20 +202,29 @@ function pick(active){
   let x=active?pointer.x:rect.width*(.5+.2*Math.sin(s.elapsed*1.2))
   let y=active?pointer.y:rect.height*(.5+.093*Math.cos(s.elapsed*2))
   const item=hunt(s)||sets[s.discovered]
-  const target=item&&site(item,rect.width,rect.height)
-  if(target&&hunt(s)&&!clearedSet(s)&&(pointer?.id==='key'||(!active&&(!item.pattern||s.mode===2)))){
-    x=target.x;y=target.y
+  const target=item&&targetSite(item)
+  const seek=target&&hunt(s)&&!clearedSet(s)&&(pointer?.id==='key'||(!active&&(!item.pattern||s.mode===2)))
+  const remote=seek&&target.hidden
+  if(seek&&!remote){x=target.x;y=target.y}
+  if(scene.walking&&active&&!s.sort&&pointer?.id!=='key'){
+    const near=scene.nearest(x,y,true)
+    const onTarget=target&&!target.hidden&&Math.hypot(x-target.x,y-target.y)<=target.size
+    if(!onTarget&&(!near||Math.hypot(x-near.x,y-near.y)>Math.max(52,near.pixelSize))){
+      untilPickup=g.period
+      return
+    }
   }
   const spark=active&&targets.some(([u,v])=>Math.hypot(x-u*rect.width,y-v*rect.height)<Math.max(37,rect.height*.064)*perkValue(s,10)/100)
   if(spark&&!cooldown&&!s.boost){
     s.boost=perkValue(s,9);cooldown=sparkDelay(s);shine();burst(x,y+rect.top);chime(800)
   }
   const wasReady=clearedSet(s)
-  const aim=target&&(active||!item.pattern||s.mode===2)&&{id:item.id,x:(x-target.x)/target.size,y:(y-target.y)/target.size}
+  const aim=remote?{id:item.id,x:0,y:0}:target&&!target.hidden&&(active||!item.pattern||s.mode===2)&&
+    {id:item.id,x:(x-target.x)/target.size,y:(y-target.y)/target.size}
   const n=collect(s,aim)
   if(!n)return
   const slides=s.slides
-  const lifted=scene.dig?.(x,y,n,s.rig,active)
+  const lifted=!remote&&scene.dig?.(x,y,n,s.rig,active)
   if(s.slides!==slides){
     if(aim)excavate(s,aim)
     float('Landslide!',x,y+rect.top-38,0,-90,'#ffdc40',990)
@@ -209,12 +234,12 @@ function pick(active){
   celebrate(keepFind(s),target)
   if(!wasReady&&clearedSet(s)){
     chime(890);buzz([12,35,12])
-    burst(target.x,target.y+rect.top)
+    if(!target.hidden)burst(target.x,target.y+rect.top)
   }
   const intake=s.rig>=ROLLER
   const trayRect=$('bin').getBoundingClientRect()
   const tx=trayRect.left+trayRect.width/2,ty=trayRect.top+trayRect.height/2-rect.top
-  if(s.motion){
+  if(s.motion&&!remote){
     // One visible brick per piece at first, then a growing stream of samples.
     const max=Math.min(n,g.vac?12+2*s.rig:6+2*s.rig)
     const count=scene.samples?scene.samples(max):Math.min(n,4)
@@ -242,7 +267,8 @@ let sweepTimer
 function finalSweep(){
   const item=hunt(s)
   if(!pointer||!item)return
-  const target=site(item,play.clientWidth,play.clientHeight)
+  const target=targetSite(item)
+  if(target.hidden&&pointer.id!=='key')return
   const {x,y}=pointer.id==='key'?target:pointer
   const found=sweep(s,{id:item.id,x:(x-target.x)/target.size,y:(y-target.y)/target.size})
   celebrate(found,target)
@@ -259,25 +285,45 @@ function startPick(x,y,id){
   else if(!s.sort&&(untilPickup<=0||s.rig>=VAC&&untilPickup>gear(s).period))pick(true)
   schedule()
 }
-function release(){pointer=null;clearTimeout(sweepTimer)}
+let gesture,holdTimer
+function release(){
+  pointer=gesture=null
+  clearTimeout(holdTimer);clearTimeout(sweepTimer)
+}
 play.onpointerdown=e=>{
-  if(e.button!==0||pointer)return
+  if(e.button!==0||pointer||gesture)return
   play.setPointerCapture(e.pointerId)
-  startPick(e.clientX,e.clientY-play.getBoundingClientRect().top,e.pointerId)
+  const x=e.clientX,y=e.clientY-play.getBoundingClientRect().top,id=e.pointerId
+  if(!scene.walking)return startPick(x,y,id)
+  gesture={id,x,y,lastX:e.clientX,lastY:e.clientY}
+  holdTimer=setTimeout(()=>{gesture=null;startPick(x,y,id)},180)
 }
 play.onpointermove=e=>{
+  if(gesture?.id===e.pointerId){
+    const dx=e.clientX-gesture.lastX,dy=e.clientY-gesture.lastY
+    if(!gesture.looking&&Math.hypot(dx,dy)<7)return
+    clearTimeout(holdTimer)
+    gesture.looking=true
+    nav.look(dx,dy)
+    gesture.lastX=e.clientX;gesture.lastY=e.clientY
+    return
+  }
   if(pointer?.id===e.pointerId){
     pointer.x=e.clientX;pointer.y=e.clientY-play.getBoundingClientRect().top
     if(s.sold<TOTAL&&s.rig>=ROLLER&&s.motion&&!s.sort)scene.moveTool?.(pointer.x,pointer.y,s.rig)
   }
 }
-play.onlostpointercapture=e=>{if(pointer?.id===e.pointerId)release()}
+play.onpointerup=e=>{
+  if(gesture?.id===e.pointerId&&!gesture.looking)startPick(gesture.x,gesture.y,gesture.id)
+  if(gesture?.id===e.pointerId||pointer?.id===e.pointerId)release()
+}
+play.onlostpointercapture=e=>{if(pointer?.id===e.pointerId||gesture?.id===e.pointerId)release()}
 window.addEventListener('blur',release)
 window.addEventListener('keydown',e=>{
-  if(panel.open||e.repeat||e.target.closest('button')&&e.code==='Space')return
+  if(panel.open||e.repeat||e.target.closest('button')&&e.code==='Space'&&e.target!==$('viewToggle')&&e.target!==$('facePile'))return
   unlock()
   if(e.code==='Space'){e.preventDefault();startPick(play.clientWidth/2,play.clientHeight/2,'key')}
-  if(e.code==='KeyS')$('sell').click()
+  if(e.code===(scene.walking?'KeyE':'KeyS'))$('sell').click()
 })
 window.addEventListener('keyup',e=>{if(e.code==='Space')release()})
 document.addEventListener('visibilitychange',pauseGame)
@@ -373,6 +419,7 @@ function pauseGame(){
   if(stop===paused)return
   release()
   paused=stop
+  nav?.pause(paused)
   scene.pause?.(paused)
   document.body.classList.toggle('paused',paused)
   if(stop){
@@ -569,7 +616,8 @@ function settings(){
     <p>Work for four minutes without an upgrade and your next sale fits a free one. It improves your lowest gear level, unlocks the next tool when all three are maxed, or adds Overdrive to a fully upgraded Quantum vacuum. Each upgrade restarts the timer.</p>
     <p>Workshop estimates assume continuous collecting, immediate sales and no temporary boosts or future upgrades. Each tray upgrade also cuts handling time.</p>
     <p>Tap a recovered model in Sets to visit the showroom. Drag to look around and use the on-screen arrows or WASD to walk.</p>
-    <p>On a keyboard, hold Space to pick up and press S to sell.</p>
+    <p>Choose Walk to explore the unit. Drag the stick to move and swipe the room to turn. Tap or hold to dig. Find turns toward the next discovery. The showroom door is behind your starting spot. Overhead takes you back to the original view.</p>
+    <p>Press V to switch views. Walk with WASD, look with the arrows, and press F to face a find. Hold Space to pick up. Sell with E while walking or S in overhead view.</p>
     <h3>Play offline</h3>
     <p>${saveFailed?'Saving is unavailable in this browser.':'Progress saves on this device.'} To install, use Install app in your browser menu or Share → Add to Home Screen on iPhone. The game pauses in menus and in the background.</p>
     <button class="reset" id="reset">Reset progress</button>
@@ -580,6 +628,7 @@ function settings(){
     $('cancel').onclick=settings
     $('confirm').onclick=()=>{
       s={...initial(),motion:s.motion,muted:s.muted,haptics:s.haptics}
+      nav?.reset()
       cooldown=untilPickup=0;scene.hideTool?.();notice('');$('sets').classList.remove('ready')
       $('sortFill').style.transform='scaleX(0)'
       hud();shine();save();panel.close()
