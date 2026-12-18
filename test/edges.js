@@ -30,6 +30,7 @@ try{
     })
     await page.addInitScript(s=>{localStorage['twenty-billion-lego-v1']=JSON.stringify(s)},
       {...initial(),tray:8,exposed:7,muted:true,motion:false})
+    await page.addInitScript(()=>localStorage['twenty-billion-lego-view']='overhead')
     await page.goto(url)
     await page.waitForSelector('.treasure')
     await page.evaluate(()=>document.fonts.ready)
@@ -57,6 +58,13 @@ try{
     const panel=await rect('#panel')
     assert.ok(panel.y>=top&&panel.y+panel.height<=height-bottom)
     await page.locator('#close').tap()
+    await page.locator('#viewToggle').tap()
+    await page.waitForSelector('#floorMap')
+    assert.equal((await rect('#dock')).y+(await rect('#dock')).height,height-bottom-(width>height?8:13))
+    for(const id of ['#floorMap','#moveStick','#facePile','#viewToggle']){
+      const box=await rect(id)
+      assert.ok(box.y>=header.height&&box.y+box.height<=height-bottom,id+' outside safe area')
+    }
     assert.deepEqual(errors,[])
     console.log(name,'OK', {height,header:header.height,dockBottom:dock.y+dock.height})
     await page.close()

@@ -14,6 +14,7 @@ try{
  const click=id=>page.locator('#'+id).tap()
  const shot=async name=>{await page.waitForTimeout(220);return page.screenshot({path:'/tmp/look'+name+'.png'})}
  const wait=fn=>page.waitForFunction(fn)
+ await page.addInitScript(()=>localStorage['twenty-billion-lego-view']='overhead')
  await page.goto(url)
  await wait(()=>document.getElementById('count').textContent.length>0)
  await page.evaluate(()=>navigator.serviceWorker.ready)

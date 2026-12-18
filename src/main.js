@@ -55,7 +55,13 @@ for(const b of $('modes').children)b.onclick=()=>{
   hud();save();schedule()
 }
 const scene=warehouse($('room'))
-const nav=navigation(scene,{item:()=>peekingSet(s),release,shine,hud,notice,gallery,
+const nav=navigation(scene,{item:()=>peekingSet(s),release,shine,hud,notice,openPanel,
+  needsSale:()=>!!s.tray&&!s.sort&&full(s),
+  viewChanged(on){
+    $(on?'walkStatus':'sell').prepend($('sortFill'))
+    sortBar?.cancel();sortBar=null
+    schedule()
+  },
   footstep(){sound(128,.075,0,.034,'triangle');sound(460,.06,.025,.019,'triangle')}
 })
 const targetSite=item=>scene.walking?scene.target(item):site(item,play.clientWidth,play.clientHeight)
@@ -119,12 +125,19 @@ function hud(){
     ?`<span class="sorting">Sorting tray ${3-s.trayId}<small>${fmt(s.job.pieces)} pcs · ${money(sortValue(s))}</small></span>`
     :'Sorting…'
   html('sale',s.sort?sorting:s.sold===TOTAL?'Sold out':coin+'<span>Sort &amp; Sell'+amount+'</span>')
+  if(scene.walking){
+    const price=s.job?money(sortValue(s)):money(value(s)+(ready?bonus(s,ready):0))
+    const label=s.sold===TOTAL?'Sold out':s.job?g.auto?'Sorting tray '+(3-s.trayId):'Sorting…':g.auto?'Auto-sort':'Tray value'
+    html('statusText','<span class="label">'+label+'</span><strong>'+price+'</strong>')
+  }
   $('upgrades').classList.toggle('ready',options.some(i=>available(s,i))&&s.sold!==TOTAL)
   $('modes').hidden=!g.vac||s.sold===TOTAL
   for(const b of $('modes').children)b.setAttribute('aria-pressed',String(+b.dataset.mode===s.mode))
-  $('bay').hidden=!canOpen(s)||s.bayOpen
+  $('bay').hidden=scene.walking||!canOpen(s)||s.bayOpen
   let message=''
   if(s.sold===TOTAL)message=target?`<span>Final sweep · Dig out <b>${target.name}</b> ${Math.round(uncovered(s,target)*100)}%</span>`:'Storage unit cleared!'
+  else if(scene.walking&&s.sort&&!g.auto)message='Sorting · Keep exploring'
+  else if(scene.walking&&full(s)&&!s.sort)message='Tray full · Walk to the <b>sorter</b>'
   else if(s.queued)message=remaining(s)?'Both trays full · Keep holding':'Last tray queued'
   else if(ready)message=`<span>${target.name} · <b>+${money(bonus(s,target))} on sale</b></span>`
   else if(full(s)&&!s.sort)message='Tray full · <b>Sort &amp; Sell</b>'
@@ -137,7 +150,7 @@ function hud(){
   else if(scene.walking&&!gathered(s))message='Swipe to look · Hold to dig'
   else if(!gathered(s))message=hand+'<span><b>Hold or drag</b> to collect bricks</span>'
   else if(!s.sold)message='<span>At 2 per grab, that’s <b>10 billion grabs</b></span>'
-  else if(bare&&s.money>=12)message='Spend your cash in <b>Upgrades</b>'
+  else if(bare&&s.money>=12)message=scene.walking?'Map → <b>Upgrades</b> for better gear':'Spend your cash in <b>Upgrades</b>'
   else message=nextGoal()||(g.vac?'Auto vacuum · Hold to speed up':s.sold<200&&!cooldown?'Tap sparkles for a boost':'')
   html('message',message)
   if(scene.update(s.sold/TOTAL,s.digs,s))shine()
@@ -266,7 +279,7 @@ function pick(active){
     sound(510+Math.random()*180,.065,0,.048,'triangle')
     for(let i=1;i<Math.min(5,n);i++)sound(825+i*145,.051,i*.039,.025,'triangle')
   }
-  if(full(s)&&!g.auto){buzz(12);pop('sell');sound(920,.16,.09)}
+  if(full(s)&&!g.auto){buzz(12);pop(scene.walking?'bin':'sell');sound(920,.16,.09)}
   untilPickup=pickupDelay(g,n,active)
   hud()
 }
@@ -288,7 +301,7 @@ function startPick(x,y,id){
   if(panel.open)return
   pointer={x,y,id}
   if(s.sold===TOTAL)return finalSweep()
-  if(full(s)&&!s.sort)pop('sell')
+  if(full(s)&&!s.sort)pop(scene.walking?'bin':'sell')
   else if(canCollect(s)&&untilPickup<=0)pick(true)
   schedule()
 }
@@ -338,7 +351,7 @@ window.addEventListener('keydown',e=>{
   if(panel.open||e.repeat||e.target.closest('button')&&e.code==='Space'&&e.target!==$('viewToggle')&&e.target!==$('facePile'))return
   unlock()
   if(e.code==='Space'){e.preventDefault();startPick(play.clientWidth/2,play.clientHeight/2,'key')}
-  if(e.code===(scene.walking?'KeyE':'KeyS'))$('sell').click()
+  if(!scene.walking&&e.code==='KeyS')$('sell').click()
 })
 window.addEventListener('keyup',e=>{if(e.code==='Space')release()})
 document.addEventListener('visibilitychange',pauseGame)
@@ -351,8 +364,8 @@ function sold({found,earn,upgrade},previous){
   if(s.rig<AUTO)untilPickup=0
   if(pointer||!gear(s).vac||found.length||upgrade)chime(found.length||upgrade?720:480)
   pop('wallet')
-  const rect=$('sell').getBoundingClientRect()
-  float('+'+money(earn),rect.left+rect.width/2,rect.top,0,-92,'#ffdd42',1050)
+  const rect=$(scene.walking?'walkStatus':'sell').getBoundingClientRect()
+  float('+'+money(earn),rect.left+rect.width/2,rect.top-(scene.walking?78:0),0,-92,'#ffdd42',1050)
   let gift=''
   if(found.length){
     const item=found[0]
@@ -362,7 +375,7 @@ function sold({found,earn,upgrade},previous){
     buzz([15,50,18])
   }
   if(upgrade){
-    pop('upgrades')
+    pop(scene.walking?'floorMap':'upgrades')
     gift+=`<div class="gift">${arrows}<div><div class="label">Free upgrade</div>${upgrade.name}<br><em>+${upgrade.gain}% overall speed</em></div></div>`
   }
   if(chapter(s)!==previous){
@@ -631,8 +644,8 @@ function settings(){
     <p>Work for four minutes without an upgrade and your next sale fits a free one. It improves your lowest gear level, unlocks the next tool when all three are maxed, or adds Overdrive to a fully upgraded Quantum vacuum. Each upgrade restarts the timer.</p>
     <p>Workshop estimates assume continuous collecting, immediate sales and no temporary boosts or future upgrades. Each tray upgrade also cuts handling time.</p>
     <p>Tap a recovered model in Sets to visit the showroom. Use the same stick and swipe controls in the showroom.</p>
-    <p>Choose Walk to explore the unit. Drag with your left thumb near the stick to walk. Swipe with your right thumb to look in that direction. Tap bricks or hold still on them to dig. Find turns toward the next discovery. The showroom door is behind your starting spot. Overhead takes you back to the original view.</p>
-    <p>Press V to switch views. Walk with WASD, look with the arrows, and press F to face a find. Hold Space to pick up. Sell with E while walking or S in overhead view.</p>
+    <p>Choose Walk to explore the unit. Drag with your left thumb near the stick to walk. Swipe with your right thumb to look in that direction. Tap bricks or hold still on them to dig. Find turns toward the next discovery. Tap Map to face a station and follow the arrow. Walk onto the green pad to sell, use the blue workbench to upgrade and visit the purple doorway for Sets and the showroom. You can leave the sorter running. Overhead takes you back to the original view.</p>
+    <p>Press V to switch views. Walk with WASD, look with the arrows, and press F to face a find. Hold Space to pick up. In Walk, press M for the map and E to use a nearby station. In Overhead, press S to sell.</p>
     <h3>Play offline</h3>
     <p>${saveFailed?'Saving is unavailable in this browser.':'Progress saves on this device.'} To install, use Install app in your browser menu or Share → Add to Home Screen on iPhone. The game pauses in menus and in the background.</p>
     <button class="reset" id="reset">Reset progress</button>
@@ -651,4 +664,5 @@ function settings(){
   }
 }
 $('settings').onclick=()=>{sync();if(!panel.open)settings()}
+nav?.start()
 if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>notice('Offline mode unavailable'))

@@ -730,7 +730,7 @@ export function warehouse(canvas){
     target(item){return floor.target(item)},
     sparkles(spots){return floor.sparkles(spots)},
     get location(){return floor?.at},
-    entry(){return floor.entry()},
+    pointTo(place){floor.pointTo(place);walkView()},
     update(progress,history,state){
       current=state
       // Preserve the sense of an immense reserve while the foreground thins.

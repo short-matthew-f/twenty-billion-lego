@@ -8,11 +8,17 @@ Keep picking in the same spot to carve a hollow. A few loose pieces tumble back,
 
 ## Walking around the storage unit
 
-Tap **Walk** to step onto the warehouse floor. Use your left thumb on the stick or drag from the lower left to walk, strafe or climb the pile. Push farther to walk faster. Swipe with your right thumb to look in the direction of the swipe, even while walking. Tap bricks to pick them up or hold still on the pile to dig. The showroom uses the same movement controls. The map shows your position and facing direction. **Find** turns you toward the current buried discovery. **Pile** turns you back toward the heap between discoveries.
+The game opens on the warehouse floor on devices with WebGL 2. Use your left thumb on the stick or drag from the lower left to walk, strafe or climb the pile. Push farther to walk faster. Swipe with your right thumb to look in the direction of the swipe, even while walking. Tap bricks to pick them up or hold still on the pile to dig. The showroom uses the same movement controls. The map shows your position and facing direction. **Find** turns you toward the current buried discovery. **Pile** turns you back toward the heap between discoveries.
 
-The showroom entrance is behind your starting position. Turn toward it and choose **Enter showroom**. Close the showroom to return to the same spot in the unit. **Overhead** returns to the original view. Both views share the same tray, equipment, dig marks and discoveries. Walking requires WebGL 2.
+Tap **Map** and choose a destination. Follow the arrow and walk to the colored pad. Tapping the arrow turns you back toward the pad.
 
-On a keyboard, press V to switch views. Walk with WASD, turn and look with the arrows, face your target with F, hold Space to collect and press E to sell while walking.
+- The green **Sorter** is on your left when you start. Walk onto its pad to sell your tray, then head back while it sorts. A full tray points the way. From the Brick scoop onward, full trays sell automatically anywhere.
+- The blue **Upgrades** workbench is on the right. Approach it and tap **Use workbench** to spend your earnings.
+- The purple **Sets** entrance is behind you. Approach the trophy stands and tap **View collector sets** for the album, showroom and Lost & found.
+
+**Overhead** keeps the original controls and is also available on devices without WebGL 2. Both views share the same tray, equipment, dig marks and discoveries. The game remembers which view you used last.
+
+On a keyboard, press V to switch views. Walk with WASD, turn and look with the arrows, face your target with F, hold Space to collect, open the map with M and use a nearby station with E.
 
 ## Buried collector sets
 
@@ -70,6 +76,7 @@ Open http://localhost:4173/. GitHub Pages publishes the generated `docs/` direct
 - `npm test` checks sales, progression, final counts and collector milestones.
 - `npm run balance` simulates different input, shopping and boost frequencies. It reports sets recovered and the median and longest stretches between upgrades, counting time to the first purchase and from the last upgrade to the finish. Only actual upgrades count. The 4–6 hour target assumes regular shopping. Runs without purchases are included to test long gaps.
 - `npx playwright install chromium` and `node test/browser.js` exercise the game with an isolated local server, including an offline reload and a late-game save. Set `WEBKIT=1` for WebKit with the corresponding browser installed.
+- `node test/stations.js` checks the station routes, sale and upgrade actions, gallery access, view choice and automatic sorter.
 - `node test/thumbs.js` checks both touch orders, swipe directions, strafing, cancellation and repeated digging with Chromium touch events.
 - `node test/walk.js` exercises walking, turning, collecting, returning from the showroom, a late-game vacuum, rotation and idle rendering. It also supports `WEBKIT=1`.
 - `node test/explore.js` checks the roller, landslides, scanner, showroom, Bay 20, train and final sweep with isolated saves. It supports `WEBKIT=1` as well.

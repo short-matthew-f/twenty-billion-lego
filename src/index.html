@@ -31,21 +31,24 @@
     </div>
   </header>
   <button id="viewToggle" hidden aria-pressed="false"></button>
-  <div id="floorMap" hidden aria-label="Warehouse map">
+  <button id="floorMap" hidden aria-label="Warehouse map">
     <svg viewBox="0 0 22 22" aria-hidden="true">
       <path fill="#374d69" d="M1 1h20v20H1z"/>
       <path fill="#142640" d="M1 1h3v10H1zm17 0h3v8h-3z"/>
       <path fill="#607d99" d="M5 5Q10 1 17 5L19 12Q12 17 5 13Z"/>
       <path stroke="#ffc546" stroke-width=".6" d="M7 20h8"/>
       <circle id="mapTarget" r="1.4" stroke="#132135" stroke-width=".45"/>
+      <g id="mapPins"></g>
       <g id="mapPlayer"><path fill="#95efff" opacity=".28" d="M0 0 -3 -6H3Z"/><path fill="white" stroke="#071c33" stroke-width=".35" d="M0 -2.5 1.8 1.7 0 .9 -1.8 1.7Z"/></g>
     </svg>
-  </div>
-  <button id="showroomEntry" hidden>Enter showroom</button>
+    <span>Map</span>
+  </button>
+  <button id="useStation" hidden></button>
   <button id="bay" hidden>Open Bay 20</button>
   <div id="bar">
     <div id="moveStick" class="thumbstick" hidden aria-label="Drag to walk"><span></span></div>
     <button id="facePile" hidden aria-label="Face the next find or pile"></button>
+    <button id="route" hidden><span>↑</span><strong></strong></button>
     <div id="message"></div>
     <div id="modes" hidden aria-label="Vacuum mode" role="group"></div>
     <div id="dock">
@@ -56,6 +59,7 @@
           <div class="track"><div id="fill"></div></div>
         </div>
       </div>
+      <div id="walkStatus"><span id="statusText"></span></div>
       <button id="sell" class="major green"><div id="sortFill"></div><div id="sale"></div></button>
       <button id="upgrades" class="major blue"></button>
       <button id="sets" class="major purple"></button>

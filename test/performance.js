@@ -34,6 +34,7 @@ try{
     }
    }
   },rig)
+  await page.addInitScript(()=>localStorage['twenty-billion-lego-view']='overhead')
   await page.goto(url)
   await page.locator('.backdrop').waitFor()
   await page.waitForTimeout(1400)

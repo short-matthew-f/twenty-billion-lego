@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {fitOut} from './stations.js'
 import {site} from './game.js'
 
 const clamp=T.MathUtils.clamp
@@ -56,15 +57,7 @@ function entrance(group){
     box(s*.99,2.71,12.02,1.28,.058,.04,strip)
     box(s*.18,1.31,12,.095,.72,.1,amber)
   }
-  const text=document.createElement('canvas')
-  text.width=640;text.height=96
-  const pen=text.getContext('2d')
-  pen.fillStyle='#0e1834';pen.fillRect(0,0,640,96)
-  pen.fillStyle='#8afaff';pen.font='bold 79px sans-serif';pen.textAlign='center'
-  pen.fillText('SHOWROOM',320,77)
-  const name=new T.CanvasTexture(text)
-  name.colorSpace=T.SRGBColorSpace
-  box(0,3.42,12.13,2.21,.35,.09,new T.MeshBasicMaterial({map:name})).rotation.y=Math.PI
+  fitOut(group)
   box(0,.02,11.6,4.13,.036,.78,0x1c415d)
   box(0,.04,11.25,4.13,.015,.055,strip)
   for(let i=-6;i<=6;i++)box(i*.6,.013,10.8,.36,.02,.46,amber).rotation.y=-.45
@@ -258,6 +251,7 @@ export function walkingFloor({bricks,batches,pose,parts,palette,reference,size,p
     return (1-b)*((1-a)*heights[i]+a*heights[i+1])+b*((1-a)*heights[i+41]+a*heights[i+42])
   }
   function free(x,z){
+    if(Math.abs(x)>5.48&&Math.abs(z-9.45)<2.03||z>11.42&&Math.abs(x)<2.42)return false
     if(z>11.85||z< -6.7||Math.abs(x)>8.96||z>6.4&&Math.abs(x)>7.56)return false
     if(z< -2.52&&Math.abs(x)>5.94||z<.15&&Math.abs(x)>6.76||x< -7&&z<3.4)return false
     if(phase>=1&&x< -1.91&&z< -4.67||phase>=2&&x>1.85&&z< -4.28)return false
@@ -301,13 +295,10 @@ export function walkingFloor({bricks,batches,pose,parts,palette,reference,size,p
     anchor.y+=.24
     return anchor
   }
-  function entry(){
-    if(at.z<5.5||Math.abs(at.x)>4.9)return
-    point.set(0,2,12.1).applyMatrix4(lens.matrixWorldInverse)
-    if(point.z>-.12)return
-    point.applyMatrix4(lens.projectionMatrix)
-    if(Math.abs(point.x)>.73||Math.abs(point.y)>.49)return
-    return {x:width*(1+point.x)/2,y:height*(1-point.y)/2}
+  function pointTo(place){
+    at.yaw=Math.atan2(at.x-place.x,at.z-place.z)
+    at.pitch=-.07
+    position()
   }
   function target(item){
     const p=locate(item)
@@ -425,5 +416,5 @@ export function walkingFloor({bricks,batches,pose,parts,palette,reference,size,p
     renderer.clear()
     return visible
   }
-  return {at,resize,move,face,target,prepare,paint,cut,sparkles,entry}
+  return {at,resize,move,face,target,prepare,paint,cut,sparkles,pointTo}
 }

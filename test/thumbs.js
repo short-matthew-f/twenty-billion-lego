@@ -16,7 +16,7 @@ try{
   const count=()=>page.textContent('#count')
   const face=()=>page.locator('#facePile').tap()
   await page.goto(url,{waitUntil:'domcontentloaded',timeout:60000})
-  await page.locator('#viewToggle').tap()
+  await page.waitForSelector('#moveStick')
   await face()
   const start=await map()
   const target=()=>page.locator('.treasure').boundingBox()

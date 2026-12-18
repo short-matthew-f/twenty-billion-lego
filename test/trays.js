@@ -19,6 +19,7 @@ try{
   },gloves)
   const saved=()=>page.evaluate(()=>JSON.parse(localStorage['twenty-billion-lego-v1']))
   const tap=id=>page.locator(id).tap()
+  await page.addInitScript(()=>localStorage['twenty-billion-lego-view']='overhead')
   await page.goto(url)
   await tap('#upgrades')
   await tap('[data-buy="3"]')

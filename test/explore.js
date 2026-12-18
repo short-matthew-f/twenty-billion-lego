@@ -18,6 +18,7 @@ try{
     page.on('pageerror',e=>{console.error(e);errors.push(e)})
     page.on('crash',()=>console.error('Browser page crashed'))
     await page.addInitScript(s=>{localStorage['twenty-billion-lego-v1']=JSON.stringify(s)},{...initial(),muted:true,elapsed:70,...data})
+    await page.addInitScript(()=>localStorage['twenty-billion-lego-view']='overhead')
     await page.goto(url)
     await page.waitForFunction(()=>document.querySelector('.backdrop')?.width===390)
   }

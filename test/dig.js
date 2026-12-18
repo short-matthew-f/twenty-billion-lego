@@ -16,6 +16,7 @@ try{
     }
   })
   const loaded=()=>page.waitForFunction(()=>document.querySelector('.backdrop')?.width===390)
+  await page.addInitScript(()=>localStorage['twenty-billion-lego-view']='overhead')
   await page.goto(url)
   await loaded()
   const tap=selector=>page.locator(selector).tap()
