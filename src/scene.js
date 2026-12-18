@@ -43,14 +43,14 @@ function shade(source){
         float occ=0.;
         float da=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.005837))))*6.283;
         vec2 dir=vec2(cos(da),sin(da));
-        for(int i=0;i<36;i++){
-          float r=(float(i)+.5)/36.;
+        for(int i=0;i<20;i++){
+          float r=(float(i)+.5)/20.;
           vec3 dp=positionAt(v+dir*(.018+r*r*1.24)/(-p.z*frustum))-p;
           occ+=max(0.,dot(n,dp)*inversesqrt(.00001+dot(dp,dp))-.075)/(1.+1.65*dot(dp,dp));
           dir=mat2(-.73737,.67549,-.67549,-.73737)*dir;
         }
         vec3 col=texture2D(colorMap,v).rgb;
-        col*=max(.155,1.-occ*.076);
+        col*=max(.155,1.-occ*.1368);
         col*=1.-smoothstep(24.,51.,-p.z)*.30;
         col*=1.-.77*dot(v-.5,v-.5);
         gl_FragColor=vec4(col,1.);
@@ -66,6 +66,10 @@ export function warehouse(canvas){
   canvas.before(backdrop)
   backdrop.className='backdrop'
   const ctx=backdrop.getContext('2d',{alpha:false})
+  // Both snapshots are taken only when the view or inventory stage changes.
+  // Each moving brick uncovers its own pixels of the interior.
+  const inside=document.createElement('canvas'),rest=document.createElement('canvas')
+  const interior=inside.getContext('2d',{alpha:false}),still=rest.getContext('2d',{alpha:false})
   renderer.shadowMap.enabled=true
   renderer.shadowMap.type=T.PCFShadowMap
   const scene=new T.Scene(),camera=new T.PerspectiveCamera(34,1,1,105)
@@ -99,10 +103,10 @@ export function warehouse(canvas){
       }`)
   }
   const groups={},bricks=[]
-  const front=new T.Scene(),flying=[],pool=[]
-  const layer=new T.Group()
-  front.add(layer)
-  const color=new T.Color(),hidden=new T.Matrix4().makeScale(0,0,0)
+  const front=new T.Scene(),flying=[]
+  const surface=new T.Scene()
+  const color=new T.Color()
+  const flightMat=new T.MeshPhongMaterial({shininess:30,emissive:0x1b1b1b})
   const surfaceMat=mat.clone()
   surfaceMat.onBeforeCompile=mat.onBeforeCompile
   // Draw the surface into the shadow map but leave its colour out of the cache.
@@ -112,32 +116,23 @@ export function warehouse(canvas){
   const contact=new T.InstancedMesh(new T.PlaneGeometry(.56,.29).rotateX(-Math.PI/2),new T.MeshBasicMaterial({
     color:0x071122,transparent:true,opacity:.28,depthWrite:false}),positions.length)
   contact.frustumCulled=false
-  front.add(contact)
+  surface.add(contact)
   const contactPose=new T.Object3D()
-  function setContact(b,lifted){
-    if(b.contact<0)return
-    contact.setMatrixAt(b.contact,lifted?hidden:b.contactMatrix)
-    contact.instanceMatrix.addUpdateRange(b.contact*16,16)
-    contact.instanceMatrix.needsUpdate=true
-  }
   let seed=78
   const random=()=>((seed=seed*16807%2147483647)/2147483647)
   const dummy=new T.Object3D()
-  for(const [order,[l,w,x,y,z,a,b,c,d]] of positions.entries()){
+  for(const [order,[l,w,x,y,z]] of positions.entries()){
     const key=l+','+w
     const group=groups[key]??={geometry:brick(l,w),count:0}
     group.count++
-    dummy.position.set(x/1000,y/1000,z/1000)
-    dummy.quaternion.set(a,b,c,d).normalize()
-    dummy.scale.setScalar(size)
-    dummy.updateMatrix()
-    bricks.push({group,position:dummy.position.clone(),rotation:dummy.quaternion.clone(),
-      matrix:dummy.matrix.clone(),order,color:palette[Math.floor(random()*palette.length)]})
+    bricks.push({group,position:new T.Vector3(x/1000,y/1000,z/1000),
+      order,color:palette[Math.floor(random()*palette.length)]})
   }
+  dummy.scale.setScalar(size)
   const batches=Object.values(groups)
   for(const g of batches){
-    const batch=material=>{
-      const mesh=new T.InstancedMesh(g.geometry,material,g.count)
+    const batch=(material,capacity=g.count)=>{
+      const mesh=new T.InstancedMesh(g.geometry,material,capacity)
       mesh.count=0
       mesh.frustumCulled=false
       return mesh
@@ -148,14 +143,96 @@ export function warehouse(canvas){
     g.shadow.castShadow=true
     g.shell=batch(surfaceMat)
     scene.add(g.base,g.shadow)
-    layer.add(g.shell)
+    surface.add(g.shell)
+    g.stream=batch(flightMat,256)
+    front.add(g.stream)
   }
-  let visible=[],level=-1,width=1,height=1
+  let stage=-1,level=-1,width=0,height=0,cols,rows,grid
+  const tile=40
+  const clamp=T.MathUtils.clamp
+  const col=x=>clamp(Math.floor(x/tile),0,cols-1)
+  const row=y=>clamp(Math.floor(y/tile),0,rows-1)
+  function addSurface(b,matrix){
+    const mesh=b.group.shell
+    b.index=mesh.count
+    mesh.setMatrixAt(mesh.count,matrix)
+    mesh.setColorAt(mesh.count++,color.setHex(b.color).multiplyScalar(.83))
+    if(b.contactMatrix&&matrix===b.matrix){
+      b.contact=contact.count
+      contact.setMatrixAt(contact.count++,b.contactMatrix)
+    }
+  }
+  function upload(mesh){
+    for(const [attribute,n] of [[mesh.instanceMatrix,16],[mesh.instanceColor,3]]){
+      if(!attribute||!mesh.count)continue
+      attribute.clearUpdateRanges()
+      attribute.addUpdateRange(0,mesh.count*n)
+      attribute.needsUpdate=true
+    }
+    mesh.visible=!!mesh.count
+  }
+  function drawSurface(){
+    for(const g of batches)upload(g.shell)
+    upload(contact)
+    renderer.render(surface,camera)
+  }
+  // One flat-colour pass assigns each visible pixel to the brick that owns
+  // it. Tiny horizontal spans let a pickup erase just that silhouette without
+  // drawing its neighbours or reading back the GPU during animation.
+  const ids=new T.MeshBasicMaterial()
+  function indexSurface(){
+    const {width:w,height:h}=canvas
+    const target=new T.WebGLRenderTarget(w,h)
+    const byId=[null]
+    for(const cell of grid)for(const b of cell){
+      const id=byId.push(b)-1
+      b.path=null
+      color.setRGB((id&255)/255,(id>>8)/255,0)
+      b.group.shell.setColorAt(b.index,color)
+      if(b.contactMatrix)contact.setColorAt(b.contact,color)
+    }
+    surface.overrideMaterial=ids
+    renderer.setRenderTarget(target)
+    drawSurface()
+    const pixels=new Uint8Array(w*h*4)
+    renderer.readRenderTargetPixels(target,0,0,w,h,pixels)
+    renderer.setRenderTarget(null)
+    target.dispose()
+    surface.overrideMaterial=null
+    // The colour pass has antialiasing, the ID buffer deliberately does
+    // not. Include the one-pixel fringe so no coloured specks stay behind.
+    const at=i=>pixels[i]|(pixels[i+1]<<8)
+    const stride=w*4
+    for(let y=0;y<h;y++){
+      let start=0,prev=0
+      for(let x=0,i=(h-1-y)*w*4;x<=w;x++,i+=4){
+        const id=x===w?0:at(i)||(x&&at(i-4))||(x+1<w&&at(i+4))||at(i-stride)||at(i+stride)
+        if(id===prev)continue
+        if(byId[prev]){
+          const b=byId[prev]
+          b.path??=new Path2D()
+          b.path.rect(start,y,x-start,1)
+        }
+        prev=id;start=x
+      }
+    }
+    for(const cell of grid){
+      for(let i=cell.length-1;i>=0;i--)if(!cell[i].path)cell.splice(i,1)
+    }
+  }
+  function reveal(b,layer){
+    ctx.save()
+    ctx.clip(b.path)
+    ctx.drawImage(layer,0,0)
+    ctx.restore()
+  }
   const projected=new T.Vector3()
   function render(){
     resetParticles()
     for(const g of batches)g.base.count=g.shadow.count=g.shell.count=0
-    visible=[]
+    cols=Math.ceil(width/tile);rows=Math.ceil(height/tile)
+    if(grid)for(const cell of grid)for(const b of cell)b.path=null
+    grid=Array.from({length:cols*rows},()=>[])
     contact.count=0
     contact.instanceMatrix.clearUpdateRanges()
     const sorted=[]
@@ -183,14 +260,16 @@ export function warehouse(canvas){
         depths[id]=Math.min(depths[id],b.depth)
       }
       const g=b.group
-      const mesh=exposed?g.shell:g.base
-      b.index=mesh.count++
-      mesh.setMatrixAt(b.index,b.matrix)
-      mesh.setColorAt(b.index,color.setHex(b.color).multiplyScalar(exposed?.83:.72))
+      if(!b.matrix){
+        dummy.position.copy(b.position)
+        dummy.quaternion.fromArray(positions[b.order],5).normalize()
+        dummy.updateMatrix()
+        b.matrix=dummy.matrix.clone()
+        b.rotation=dummy.quaternion.clone()
+      }
       if(exposed){
-        b.contact=-1
+        b.contactMatrix=null
         if(b.position.y<.28){
-          b.contact=contact.count++
           contactPose.position.copy(b.position)
           contactPose.position.y=.008
           contactPose.position.x+=.044
@@ -198,30 +277,40 @@ export function warehouse(canvas){
           contactPose.rotation.x=contactPose.rotation.z=0
           contactPose.updateMatrix()
           b.contactMatrix=contactPose.matrix.clone()
-          contact.setMatrixAt(b.contact,b.contactMatrix)
         }else g.shadow.setMatrixAt(g.shadow.count++,b.matrix)
-        b.busy=false
-        if(b.x>0&&b.x<width&&b.y>0&&b.y<height)visible.push(b)
+        b.busy=b.lifted=false
+        grid[row(b.y)*cols+col(b.x)].push(b)
+        addSurface(b,b.matrix)
+      }else{
+        g.base.setMatrixAt(g.base.count,b.matrix)
+        g.base.setColorAt(g.base.count++,color.setHex(b.color).multiplyScalar(.72))
       }
     }
-    contact.instanceMatrix.needsUpdate=true
-    for(const g of batches)for(const mesh of [g.base,g.shadow,g.shell]){
-      mesh.instanceMatrix.clearUpdateRanges()
-      mesh.instanceMatrix.needsUpdate=true
-      if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true
-    }
+    for(const g of batches){upload(g.base);upload(g.shadow)}
+    fillReserves(Math.max(0,1-stage/34),camera)
     renderer.setRenderTarget(source)
     renderer.render(scene,camera)
     renderer.setRenderTarget(null)
     renderer.render(post,ortho)
-    ctx.drawImage(canvas,0,0)
-    renderer.render(front,camera)
+    interior.drawImage(canvas,0,0)
+    source.dispose()
+    if(contact.instanceColor)contact.instanceColor.array.fill(1,0,contact.count*3)
+    drawSurface()
+    still.drawImage(inside,0,0)
+    still.drawImage(canvas,0,0)
+    ctx.drawImage(rest,0,0)
+    if(level)indexSurface()
+    renderer.clear()
   }
-  function resize(){
-    width=canvas.clientWidth;height=canvas.clientHeight
-    const ratio=Math.min(Math.max(1.28,devicePixelRatio),2.5,Math.sqrt(3200000/(width*height)))
+  function resize(force=false){
+    const w=canvas.clientWidth,h=canvas.clientHeight
+    if(!w||!h||(!force&&width===w&&height===h))return
+    width=w;height=h
+    const ratio=Math.min(Math.max(1,devicePixelRatio),2,Math.sqrt(1100000/(width*height)))
     renderer.setSize(width*ratio,height*ratio,false)
-    backdrop.width=canvas.width;backdrop.height=canvas.height
+    for(const layer of [backdrop,inside,rest]){
+      layer.width=canvas.width;layer.height=canvas.height
+    }
     source.setSize(canvas.width,canvas.height)
     const aspect=width/height
     camera.aspect=aspect
@@ -236,11 +325,17 @@ export function warehouse(canvas){
   // Only exposed pieces and active streams move during play.
   const sun=new T.DirectionalLight(0xfff3dd,2.23)
   sun.position.set(-6,12,8)
-  front.add(sun,new T.HemisphereLight(0xffffff,0xb7ccff,1.65))
-  const nozzle=new T.Group()
+  const sky=new T.HemisphereLight(0xffffff,0xb7ccff,1.65)
+  front.add(sun,sky)
+  surface.add(sun.clone(),sky.clone())
+  const parts=[]
   function part(w,h,d,y,z,color){
-    const mesh=new T.Mesh(new RoundedBoxGeometry(w,h,d,1,.06),new T.MeshPhongMaterial({color}))
-    mesh.position.set(0,y,z);nozzle.add(mesh)
+    const geometry=new RoundedBoxGeometry(w,h,d,1,.06).translate(0,y,z)
+    const tint=new T.Color(color),count=geometry.attributes.position.count
+    const colors=new Float32Array(3*count)
+    for(let i=0;i<count;i++)tint.toArray(colors,3*i)
+    geometry.setAttribute('color',new T.BufferAttribute(colors,3))
+    parts.push(geometry)
   }
   part(1.62,.57,.68,0,0,0x192b45)
   part(1.41,.38,.06,0,.34,0x31dfff)
@@ -248,6 +343,7 @@ export function warehouse(canvas){
   part(.83,.62,.89,.52,-.24,0x1174ff)
   part(.56,1.05,.56,1.12,-.24,0x223655)
   for(let i=0;i<4;i++)part(.65,.09,.65,.85+i*.24,-.24,0x6086ac)
+  const nozzle=new T.Mesh(mergeGeometries(parts),new T.MeshPhongMaterial({vertexColors:true}))
   nozzle.visible=false;front.add(nozzle)
   const refill=[]
   const fall=new T.Object3D()
@@ -274,67 +370,77 @@ export function warehouse(canvas){
   flow.visible=false
   front.add(flow)
   const intake=new T.Vector2(),aim=new T.Vector2()
-  let lastPull=-Infinity
+  let lastPull=-Infinity,frameId=0,pausedAt=null,lastFrame=0,wakeTimer
+  let frameCost=17,deadline=0
+  function animate(){
+    clearTimeout(wakeTimer)
+    if(!frameId&&pausedAt===null)frameId=requestAnimationFrame(frame)
+  }
   function moveTool(x,y,rig){
     aim.set(x,y)
     if(!nozzle.visible)intake.copy(aim)
     nozzle.visible=true
     nozzle.userData.rig=rig
-    if(!animating){animating=true;requestAnimationFrame(frame)}
+    animate()
   }
-  let animating=false
   function resetParticles(){
-    refill.length=0
-    for(const {mesh} of flying){front.remove(mesh);pool.push(mesh)}
-    flying.length=0
+    cancelAnimationFrame(frameId)
+    clearTimeout(wakeTimer)
+    frameId=0
+    refill.length=flying.length=0
     nozzle.visible=flow.visible=false
+    for(const g of batches)g.stream.visible=false
   }
   function lift(b,start,rig){
-    b.busy=true
-    const mesh=b.group.shell
-    mesh.setMatrixAt(b.index,hidden)
-    setContact(b,true)
-    mesh.instanceMatrix.addUpdateRange(b.index*16,16)
-    mesh.instanceMatrix.needsUpdate=true
-    // Leave a short-lived hollow. Loose pieces roll down from the uphill side.
+    b.lifted=true
+    reveal(b,inside)
     refill.push({b,start:start+490+random()*440+rig*18,drift:(random()-.5)*.65,spin:random()-.5})
   }
   function settle(now){
+    for(const g of batches)g.shell.count=0
+    contact.count=0
+    let rolling=false
     for(let i=refill.length-1;i>=0;i--){
       const {b,start,drift,spin}=refill[i]
       if(now<start)continue
-      const mesh=b.group.shell
-      const t=Math.min(1,(now-start)/380)
-      if(t===1){
-        b.busy=false
-        setContact(b,false)
-        mesh.setMatrixAt(b.index,b.matrix)
+      if(now>=start+380){
+        b.busy=b.lifted=false
+        reveal(b,rest)
         refill.splice(i,1)
-      }else{
-        const u=1-t*t
-        fall.position.copy(b.position)
-        fall.position.x+=drift*u
-        fall.position.z-=.54*u
-        fall.position.y+=.32*u+Math.abs(Math.sin(t*4.5*Math.PI))*.08*(1-t)
-        fall.quaternion.copy(b.rotation)
-        fall.rotateX(-u*2);fall.rotateY(spin*u*2)
-        fall.scale.setScalar(size*Math.min(1,t*4))
-        fall.updateMatrix()
-        mesh.setMatrixAt(b.index,fall.matrix)
+        continue
       }
-      mesh.instanceMatrix.addUpdateRange(b.index*16,16)
-      mesh.instanceMatrix.needsUpdate=true
+      rolling=true
+      const t=(now-start)/380,u=1-t*t
+      fall.position.copy(b.position)
+      fall.position.x+=drift*u
+      fall.position.z-=.54*u
+      fall.position.y+=.32*u+Math.abs(Math.sin(t*4.5*Math.PI))*.08*(1-t)
+      fall.quaternion.copy(b.rotation)
+      fall.rotateX(-u*2);fall.rotateY(spin*u*2)
+      fall.scale.setScalar(size*Math.min(1,t*4))
+      fall.updateMatrix()
+      addSurface(b,fall.matrix)
     }
+    if(rolling)drawSurface()
   }
   function place(mesh,x,y,size,z=.82){
     mesh.position.set(2*x/width-1,1-2*y/height,z).unproject(camera)
     const depth=camera.near*camera.far/(camera.far-(z+1)*.5*(camera.far-camera.near))
     mesh.scale.setScalar(size*shader.uniforms.frustum.value.y*depth/height)
   }
+  const particle=new T.Object3D()
   function frame(now){
-    settle(now)
+    frameId=0
+    // Avoid extra GPU passes on 90/120 Hz screens. Sample only continuous
+    // motion, excluding the pauses between grabs and cache rebuilds.
+    if(now<deadline-1){animate();return}
+    deadline=Math.max(now,deadline)+1000/60
+    const dt=now-lastFrame
+    lastFrame=now
+    if(dt>0&&dt<120)frameCost+=.08*(dt-frameCost)
+    for(const g of batches)g.stream.count=0
     if(nozzle.visible){
-      intake.lerp(aim,.38)
+      intake.lerp(aim,1-Math.pow(.62,dt/16.67))
       place(nozzle,intake.x,intake.y,29+(nozzle.userData.rig-5)*1.8)
       nozzle.rotation.set(-.25,-.28,-.54)
       flow.visible=now-lastPull<650
@@ -346,12 +452,12 @@ export function warehouse(canvas){
       }
     }
     for(let i=flying.length-1;i>=0;i--){
-      const {mesh,x,y,toX,toY,start,vac,spin,arc,size,source,rig}=flying[i]
-      mesh.visible=now>=start
-      if(!mesh.visible)continue
-      if(source){lift(source,now,rig);flying[i].source=null}
-      const t=Math.max(0,(now-start)/(vac?335:480))
-      if(t>=1){front.remove(mesh);pool.push(mesh);flying.splice(i,1);continue}
+      const {b,x,y,toX,toY,start,vac,spin,arc,size,rig}=flying[i]
+      if(now<start)continue
+      if(!b.lifted)lift(b,now,rig)
+      const t=(now-start)/(vac?335:480)
+      if(t>=1){flying.splice(i,1);continue}
+      const mesh=particle
       const u=vac?t*t:t*t*(3-2*t)
       const bend=Math.sin(t*Math.PI)
       const endX=vac?intake.x:toX,endY=vac?intake.y:toY
@@ -359,44 +465,89 @@ export function warehouse(canvas){
       place(mesh,x+(endX-x)*u+bend*arc-(endY-y)*curl,
         y+(endY-y)*u-bend*(vac?12:79+arc*.4)+(endX-x)*curl,
         size*(1-u*.88+bend*.25))
-      mesh.quaternion.copy(flying[i].initial);mesh.rotateY(spin*t*1.6);mesh.rotateX(t*1.27)
+      mesh.quaternion.copy(b.rotation);mesh.rotateY(spin*t*1.6);mesh.rotateX(t*1.27)
+      mesh.updateMatrix()
+      const stream=b.group.stream
+      stream.setMatrixAt(stream.count,mesh.matrix)
+      stream.setColorAt(stream.count++,color.setHex(b.color))
     }
-    renderer.render(front,camera)
-    animating=flying.length>0||refill.length>0||(nozzle.visible&&intake.distanceToSquared(aim)>.25)
-    if(animating)requestAnimationFrame(frame)
+    for(const g of batches)upload(g.stream)
+    renderer.autoClear=false
+    renderer.clear()
+    settle(now)
+    if(flying.length||nozzle.visible)renderer.render(front,camera)
+    renderer.autoClear=true
+    if(flying.length||flow.visible||(nozzle.visible&&intake.distanceToSquared(aim)>.25))animate()
+    else if(refill.length){
+      let next=Infinity
+      for(const p of refill)next=Math.min(next,p.start)
+      if(next-now<17)animate()
+      else wakeTimer=setTimeout(animate,next-now-12)
+    }
   }
-  new ResizeObserver(resize).observe(canvas)
-  canvas.addEventListener('webglcontextrestored',resize)
+  new ResizeObserver(()=>resize()).observe(canvas)
+  canvas.addEventListener('webglcontextrestored',()=>resize(true))
   return {
     update(progress){
       // Preserve the sense of an immense reserve while the foreground thins.
       const cleared=.4*Math.log1p(progress*1000000)/Math.log1p(1000000)+.6*progress
       const step=Math.floor(cleared*40)
       const next=progress>=1?0:Math.round(positions.length*(1-step/40))
-      if(level!==next){level=next;fillReserves(Math.max(0,1-step/34));if(width>1)render();return true}
+      if(level!==next){stage=step;level=next;if(width>1)render();return true}
     },
     moveTool,
+    samples(count){
+      // Full throughput is calculated separately. Thin just the visual
+      // stream on slower devices, keeping the first few grabs one-to-one.
+      return Math.min(count,Math.max(10,Math.round(count*clamp(23/frameCost,.45,1))))
+    },
     fly(b,x,y,toX,toY,vac,offset,rig){
-      if(!b)return
+      if(!b||flying.length>=256)return
       if(vac){lastPull=performance.now();moveTool(toX,toY,rig)}
-      const mesh=pool.pop()||new T.Mesh(b.group.geometry,new T.MeshPhongMaterial({shininess:30,emissive:0x1b1b1b}))
-      mesh.geometry=b.group.geometry
-      mesh.material.color.setHex(b.color)
-      mesh.quaternion.copy(b.rotation)
-      front.add(mesh)
       b.busy=true
-      flying.push({mesh,source:b,rig,initial:mesh.quaternion.clone(),x,y,toX,toY,start:performance.now()+offset*(vac?144:116),arc:(offset-.45)*(vac?35:106),size:size*height/(b.depth*shader.uniforms.frustum.value.y),vac,spin:Math.random()>.5?1:-1})
-      if(!animating){animating=true;requestAnimationFrame(frame)}
+      flying.push({b,rig,x,y,toX,toY,start:performance.now()+offset*(vac?144:116),arc:(offset-.45)*(vac?35:106),size:size*height/(b.depth*shader.uniforms.frustum.value.y),vac,spin:Math.random()>.5?1:-1})
+      animate()
+    },
+    pause(paused){
+      if(paused&&pausedAt===null){
+        pausedAt=performance.now()
+        clearTimeout(wakeTimer)
+        cancelAnimationFrame(frameId)
+        frameId=0
+      }else if(!paused&&pausedAt!==null){
+        const gap=performance.now()-pausedAt
+        pausedAt=null
+        for(const p of [...flying,...refill])p.start+=gap
+        lastPull+=gap
+        lastFrame+=gap
+        if(flying.length||refill.length||nozzle.visible)animate()
+      }
     },
     hideTool(){
-      if(nozzle.visible){nozzle.visible=flow.visible=false;renderer.render(front,camera)}
+      if(nozzle.visible||refill.length||flying.length){
+        for(const {b} of [...flying,...refill])b.busy=b.lifted=false
+        resetParticles()
+        ctx.drawImage(rest,0,0)
+        renderer.clear()
+      }
     },
-    nearest(x,y,exclude){
+    nearest(x,y){
+      if(!grid)return
       let nearest,dist=Infinity
-      for(const b of visible){
-        if(b.busy||exclude?.has(b))continue
-        const d=(x-b.x)**2+(y-b.y)**2
-        if(d<dist){nearest=b;dist=d}
+      const cx=col(x),cy=row(y)
+      // Expand one ring at a time until no unvisited cell can beat the hit.
+      for(let k=0;k<Math.max(cols,rows);k++){
+        for(let r=Math.max(0,cy-k);r<=Math.min(rows-1,cy+k);r++){
+          for(let c=Math.max(0,cx-k);c<=Math.min(cols-1,cx+k);c++){
+            if(Math.max(Math.abs(c-cx),Math.abs(r-cy))!==k)continue
+            for(const b of grid[r*cols+c]){
+              if(b.busy||b.x<0||b.x>=width||b.y<0||b.y>=height)continue
+              const d=(x-b.x)**2+(y-b.y)**2
+              if(d<dist){nearest=b;dist=d}
+            }
+          }
+        }
+        if(dist<=(k*tile)**2)break
       }
       return nearest
     }

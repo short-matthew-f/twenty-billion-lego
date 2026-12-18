@@ -29,7 +29,11 @@ function timeSpan(seconds){
 const key='twenty-billion-lego-v1'
 let s=initial()
 try{Object.assign(s,JSON.parse(localStorage.getItem(key)))}catch{}
-let dirty=false,pointer=null,noticeTimer
+let dirty=false,pointer=null,noticeTimer,saveTimer
+function changed(){
+  dirty=true
+  saveTimer??=setTimeout(save,1500)
+}
 const play=$('play'),panel=$('panel')
 html('logo',block());html('coin',coin);html('bin',tray)
 html('upgrades',arrows+'Upgrades');html('sets',trophy+'Sets')
@@ -65,11 +69,11 @@ function nextGoal(){
 }
 function hud(){
   const g=gear(s)
-  $('left').textContent=exact(remaining(s))
+  html('left',exact(remaining(s)))
   const bare=!s.rig&&!s.mods.some(Boolean)&&!s.perks.some(Boolean)
   const pace=!s.sold?'1 billion trays':perkText(4,perkValue(s,4))+' per piece'
   html('pace',s.sold===TOTAL?'All 20 billion sold':`<em>${fmt(g.batch)}</em> per grab <span>·</span> ${pace}`)
-  $('money').textContent=money(s.money)
+  html('money',money(s.money))
   $('wallet').classList.toggle('wide',$('money').textContent.length>7)
   html('sound',s.muted?muted:speaker)
   $('sound').setAttribute('aria-label',s.muted?'Enable sound':'Mute sound')
@@ -94,7 +98,7 @@ function hud(){
   else message=nextGoal()||(g.vac?'Auto vacuum · Hold to speed up':s.sold<200&&!cooldown?'Tap sparkles for a boost':'')
   html('message',message)
   if(scene.update(s.sold/TOTAL))shine()
-  dirty=true
+  changed()
 }
 let cooldown=0
 new ResizeObserver(shine).observe(play)
@@ -102,11 +106,12 @@ shine()
 hud()
 let audio,saveFailed=false
 function save(){
+  clearTimeout(saveTimer)
+  saveTimer=null
   if(!dirty)return
   try{localStorage.setItem(key,JSON.stringify(s));dirty=false}
   catch{if(!saveFailed)notice('Storage is unavailable. This run cannot be saved.',6000);saveFailed=true}
 }
-setInterval(save,1500)
 window.addEventListener('pagehide',save)
 function sound(freq,length=.085,delay=0,gain=.04,type='sine'){
   if(s.muted||!audio||audio.state!=='running')return
@@ -144,7 +149,7 @@ function burst(x,y){
     float('✦',x,y,Math.cos(a)*80,Math.sin(a)*76,i%2?'#ffdc40':'#fff',460)
   }
 }
-let untilPickup=0,last=performance.now(),wasSorting=!!s.sort
+let untilPickup=0,last=performance.now(),timer,sortBar,paused=false
 function pick(active){
   const rect=play.getBoundingClientRect(),g=gear(s)
   if(!active&&!g.vac||s.sort||full(s))return
@@ -160,15 +165,14 @@ function pick(active){
   const tx=trayRect.left+trayRect.width/2,ty=trayRect.top+trayRect.height/2-rect.top
   if(s.motion){
     // One visible brick per piece at first, then a growing stream of samples.
-    const count=Math.min(n,g.vac?12+2*s.rig:6+2*s.rig)
+    const max=Math.min(n,g.vac?12+2*s.rig:6+2*s.rig)
+    const count=scene.samples?scene.samples(max):Math.min(n,4)
     const radius=Math.min(rect.width*.39,19+s.rig*7+s.mods[0]*5)
-    const selected=new Set()
     for(let i=0;i<count;i++){
       const a=i*2.4+s.elapsed
       const r=i===0&&!g.vac?0:radius*Math.sqrt((i+1)/count)
       const px=x+r*Math.cos(a),py=y+r*Math.sin(a)+(g.vac?28:0)
-      const b=scene.nearest(px,py,selected)
-      if(b)selected.add(b)
+      const b=scene.nearest(px,py)
       if(scene.fly)scene.fly(b,b?.x??px,b?.y??py,g.vac?x:tx,g.vac?y:ty,g.vac,i/count,s.rig)
       else if(i<4)float(block(),px,py+rect.top,tx-px,ty-py)
     }
@@ -185,9 +189,12 @@ function pick(active){
 }
 function startPick(x,y,id){
   if(panel.open||s.sold===TOTAL||pointer)return
+  sync()
+  if(s.sold===TOTAL)return
   pointer={x,y,id}
-  if(full(s)&&!s.sort){pop('sell');return}
-  if(untilPickup<=0||gear(s).vac&&untilPickup>gear(s).period){pick(true)}
+  if(full(s)&&!s.sort)pop('sell')
+  else if(!s.sort&&(untilPickup<=0||s.rig>=VAC&&untilPickup>gear(s).period))pick(true)
+  schedule()
 }
 function release(){pointer=null}
 play.onpointerdown=e=>{
@@ -210,9 +217,11 @@ window.addEventListener('keydown',e=>{
   if(e.code==='KeyS')$('sell').click()
 })
 window.addEventListener('keyup',e=>{if(e.code==='Space')release()})
-document.addEventListener('visibilitychange',()=>{release();save();last=performance.now()})
+document.addEventListener('visibilitychange',pauseGame)
 $('sell').onclick=()=>{
+  sync()
   if(startSort(s)){sound(355,.15);buzz(8);hud();save()}
+  schedule()
 }
 function sold({found,earn,upgrade}){
   untilPickup=0
@@ -236,51 +245,88 @@ function sold({found,earn,upgrade}){
   hud();save()
   if(s.sold===TOTAL){scene.hideTool?.();shine();finish()}
 }
-function tick(now){
-  const dt=Math.min(.25,(now-last)/1000)
+// Time passes between events. Only wake for an actual pickup, sale or
+// visible countdown change. The browser animates the sorting bar itself.
+function sync(){
+  const now=performance.now(),dt=Math.max(0,(now-last)/1000)
   last=now
-  if(!panel.open&&!document.hidden&&s.sold<TOTAL){
-    const oldBoost=Math.ceil(s.boost),oldWork=Math.floor(s.work)
-    const sale=advance(s,dt)
-    if(sale)sold(sale)
-    if(oldBoost!==Math.ceil(s.boost)||(s.work>=FREE_AFTER-60&&oldWork!==Math.floor(s.work)))hud()
-    if(cooldown){
-      cooldown=Math.max(0,cooldown-dt)
-      if(!cooldown){
-        for(const spot of spots){
-          spot[0]=.28+Math.random()*.44;spot[1]=.38+Math.random()*.2
-        }
-        shine()
+  if(paused||s.sold===TOTAL)return
+  const oldBoost=Math.ceil(s.boost),oldWork=Math.floor(s.work)
+  const sorting=!!s.sort
+  const sale=advance(s,dt)
+  if(!sorting)untilPickup-=dt
+  if(oldWork!==Math.floor(s.work)||oldBoost!==Math.ceil(s.boost))changed()
+  if(cooldown){
+    cooldown=Math.max(0,cooldown-dt)
+    if(!cooldown){
+      for(const spot of spots){
+        spot[0]=.28+Math.random()*.44;spot[1]=.38+Math.random()*.2
       }
+      shine()
     }
-    if(s.sort){
-      if(!wasSorting&&(!gear(s).vac||pointer))for(let i=0;i<4;i++)sound(290+i*90,.12,i*.09,.04,'triangle')
-      $('sortFill').style.transform='scaleX('+Math.max(0,1-s.sort/duration(s))+')'
-    }else{
-      if(wasSorting)$('sortFill').style.transform='scaleX(0)'
-      untilPickup-=dt
-      if(untilPickup<=0&&(pointer||s.rig>=VAC)&&!full(s)){
-        // Carry the fractional frame into the next grab on slower phones.
-        const late=Math.max(-dt,untilPickup)
-        pick(!!pointer)
-        untilPickup+=late
-      }
-    }
-    wasSorting=!!s.sort
   }
-  requestAnimationFrame(tick)
+  if(sale){
+    sortBar?.cancel();sortBar=null
+    sold(sale)
+  }else if(oldBoost!==Math.ceil(s.boost)||(s.work>=FREE_AFTER-60&&oldWork!==Math.floor(s.work)))hud()
 }
-requestAnimationFrame(tick)
+function schedule(){
+  clearTimeout(timer)
+  if(paused||s.sold===TOTAL)return
+  let delay=Infinity
+  if(s.sort){
+    delay=s.sort
+    if(!sortBar){
+      if(!gear(s).vac||pointer)for(let i=0;i<4;i++)sound(290+i*90,.12,i*.09,.04,'triangle')
+      const fraction=Math.max(0,1-s.sort/duration(s))
+      sortBar=$('sortFill').animate([{transform:'scaleX('+fraction+')'},{transform:'scaleX(1)'}],{duration:s.sort*1000,fill:'forwards'})
+    }
+  }else if((pointer||s.rig>=VAC)&&!full(s))delay=untilPickup
+  if(s.boost)delay=Math.min(delay,s.boost%1||1)
+  if(cooldown)delay=Math.min(delay,cooldown)
+  if(s.workingUntil>s.elapsed&&s.rig<VAC&&!s.sort)delay=Math.min(delay,s.workingUntil-s.elapsed)
+  if(s.work>=FREE_AFTER-60&&s.work<FREE_AFTER&&(s.sort||s.rig>=VAC||s.workingUntil>s.elapsed))delay=Math.min(delay,1-s.work%1)
+  if(Number.isFinite(delay))timer=setTimeout(tick,Math.max(1,Math.ceil(delay*1000-(performance.now()-last))))
+}
+function tick(){
+  sync()
+  if(!paused&&!s.sort&&untilPickup<=0&&(pointer||s.rig>=VAC)&&!full(s)){
+    // Carry timer jitter into the next grab, without catch-up bursts on resume.
+    const late=Math.max(-.05,untilPickup)
+    pick(!!pointer)
+    untilPickup+=late
+  }
+  schedule()
+}
+function pauseGame(){
+  if(document.hidden&&!paused)sync()
+  const stop=panel.open||document.hidden
+  if(stop===paused)return
+  release()
+  paused=stop
+  scene.pause?.(paused)
+  document.body.classList.toggle('paused',paused)
+  if(stop){
+    clearTimeout(timer)
+    sortBar?.cancel();sortBar=null
+    save()
+  }else{
+    last=performance.now()
+    schedule()
+  }
+}
+pauseGame()
+schedule()
 
 function openPanel(title,content){
   release()
   panel.classList.toggle('shop',title==='Upgrades')
   $('panelTitle').textContent=title
   $('content').innerHTML=content
-  if(!panel.open){panel.showModal();$('content').scrollTop=0}
+  if(!panel.open){panel.showModal();pauseGame();$('content').scrollTop=0}
 }
 $('close').onclick=()=>panel.close()
-panel.onclose=()=>{save();last=performance.now()}
+panel.onclose=()=>{save();pauseGame()}
 panel.onclick=e=>{if(e.target===panel&&!(e.clientX>=panel.offsetLeft&&e.clientX<=panel.offsetLeft+panel.offsetWidth&&e.clientY>=panel.offsetTop&&e.clientY<=panel.offsetTop+panel.offsetHeight))panel.close()}
 function stats(g){return [g.batch,g.capacity,g.rate]}
 function perkText(i,n){
@@ -359,7 +405,7 @@ function shop(tab=0,previous=0){
     }
   }
 }
-$('upgrades').onclick=()=>shop()
+$('upgrades').onclick=()=>{sync();if(!panel.open)shop()}
 function album(){
   $('sets').classList.remove('ready')
   const count=sets.filter(item=>item.at<=s.sold).length
@@ -371,7 +417,7 @@ function album(){
     ${headline}<p>Sorting reveals rare sets. Each one sells automatically for a cash bonus.</p>
     ${editions.map((ed,k)=>`<h3 class="section">${ed} edition</h3><div class="album">${sets.slice(k*15,k*15+15).map(t=>`<div class="card ${t.at>s.sold?'locked':''}">${model(t)}${t.name}<br><em>+$${fmt(bonus(s,t))}</em></div>`).join('')}</div>`).join('')}`)
 }
-$('sets').onclick=album
+$('sets').onclick=()=>{sync();if(!panel.open)album()}
 function clock(){
   return Math.floor(s.elapsed/3600)+'h '+Math.floor(s.elapsed%3600/60)+'m'
 }
@@ -413,5 +459,5 @@ function settings(){
     }
   }
 }
-$('settings').onclick=settings
+$('settings').onclick=()=>{sync();if(!panel.open)settings()}
 if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>notice('Offline mode unavailable'))

@@ -135,7 +135,7 @@ export function room(scene){
   const sun=new T.DirectionalLight(0xffedd2,2.12)
   sun.position.set(-7,14,6);sun.castShadow=true
   Object.assign(sun.shadow.camera,{left:-14,right:14,top:14,bottom:-14,near:1,far:44})
-  sun.shadow.mapSize.set(2048,2048);sun.shadow.normalBias=.018;sun.shadow.bias=-.00017;sun.shadow.radius=2
+  sun.shadow.mapSize.set(1536,1536);sun.shadow.normalBias=.018;sun.shadow.bias=-.00017;sun.shadow.radius=2
   scene.add(sun)
   const rim=new T.DirectionalLight(0xd7eeff,1.54)
   rim.position.set(1,4,-6);scene.add(rim)

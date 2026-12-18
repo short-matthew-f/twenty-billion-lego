@@ -1,22 +1,10 @@
-import {createServer} from 'node:http'
-import {readFileSync} from 'node:fs'
+import {serve} from './server.js'
 import {chromium,webkit} from 'playwright'
 import assert from 'node:assert/strict'
 const engine=process.env.WEBKIT?webkit:chromium
 const browser=await engine.launch({executablePath:process.env.BROWSER_PATH,args:engine===chromium?['--enable-unsafe-swiftshader']:[]})
 const errors=[]
-let offline=false
-const server=createServer((req,res)=>{
-  if(offline){req.socket.destroy();return}
-  const path=req.url==='/'?'index.html':req.url.slice(1)
-  const mime={html:'text/html',js:'text/javascript',css:'text/css',webmanifest:'application/manifest+json',woff2:'font/woff2',jpg:'image/jpeg',png:'image/png'}
-  try{
-    if(!/^[a-z0-9.-]+$/.test(path))throw Error()
-    res.setHeader('Content-Type',mime[path.split('.').at(-1)])
-    res.end(readFileSync('docs/'+path))
-  }catch{res.writeHead(404);res.end()}
-})
-if(!process.env.URL)await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
+const {url,server,setOffline}=await serve()
 try{
  const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true})
  const page=await context.newPage()
@@ -26,7 +14,6 @@ try{
  const click=id=>page.locator('#'+id).tap()
  const shot=async name=>{await page.waitForTimeout(220);return page.screenshot({path:'/tmp/look'+name+'.png'})}
  const wait=fn=>page.waitForFunction(fn)
- const url=process.env.URL||'http://127.0.0.1:'+server.address().port+'/'
  await page.goto(url)
  await wait(()=>document.getElementById('count').textContent.length>0)
  await page.evaluate(()=>navigator.serviceWorker.ready)
@@ -63,7 +50,7 @@ try{
  console.log('First sale, upgrade, sets, settings OK')
  await wait(()=>!!navigator.serviceWorker.controller)
  if(process.env.URL)await context.setOffline(true)
- else offline=true
+ else setOffline(true)
  await page.reload()
  await wait(()=>document.getElementById('money').textContent==='$8')
  console.log('Offline resume OK')
@@ -80,11 +67,13 @@ try{
  await click('sell')
  await wait(()=>document.querySelector('#money').textContent==='$24.30')
  console.log('Carry capacity, set discovery and per-piece price OK')
- offline=false;if(process.env.URL)await context.setOffline(false);await page.waitForTimeout(1800)
- await page.evaluate(()=>{
+ setOffline(false);if(process.env.URL)await context.setOffline(false);await page.waitForTimeout(1800)
+ await page.addInitScript(()=>{
+   if(sessionStorage.award)return
+   sessionStorage.award='1'
    const key='twenty-billion-lego-v1'
    const save=JSON.parse(localStorage.getItem(key))
-   localStorage.setItem(key,JSON.stringify({...save,money:0,tray:20,work:239,mods:[0,0,0],perks:save.perks.map(()=>0)}))
+   localStorage.setItem(key,JSON.stringify({...save,money:0,tray:20,work:239,workingUntil:0,mods:[0,0,0],perks:save.perks.map(()=>0)}))
  })
  await page.reload()
  await wait(()=>document.querySelector('#count').textContent.startsWith('20 /'))
@@ -95,7 +84,9 @@ try{
  assert.equal(await page.textContent('#money'),'$20')
  assert.match(await page.textContent('#pace'),/^3 per grab/)
  console.log('Saved timer, free gear and payout OK')
- await page.evaluate(()=>{
+ await page.addInitScript(()=>{
+    if(sessionStorage.vacuum)return
+    sessionStorage.vacuum='1'
     const key='twenty-billion-lego-v1'
     const save=JSON.parse(localStorage.getItem(key))
     delete save.work;delete save.overdrive;delete save.workingUntil
