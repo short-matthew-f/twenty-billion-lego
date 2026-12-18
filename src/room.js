@@ -21,13 +21,14 @@ function floorTexture(){
   })
 }
 export function room(scene){
+  let parent=scene
   const cube=new T.BoxGeometry()
   function box(x,y,z,w,h,d,color,cast=true,rot=0){
     const mat=color.isMaterial?color:new T.MeshLambertMaterial({color})
     const b=new T.Mesh(cube,mat)
     b.scale.set(w,h,d);b.position.set(x,y,z);b.rotation.y=rot
     b.castShadow=cast;b.receiveShadow=true
-    scene.add(b);return b
+    parent.add(b);return b
   }
   const floor=floorTexture()
   floor.wrapS=floor.wrapT=T.RepeatWrapping; floor.repeat.set(12,16)
@@ -141,5 +142,61 @@ export function room(scene){
   rim.position.set(1,4,-6);scene.add(rim)
   scene.add(new T.AmbientLight(0xffe9df,.16))
   scene.fog=new T.Fog(0x405c87,22,53)
-  return slab
+  // Dress the back wall in stages. The existing pile occludes the lower
+  // shelves until enough material has been sold.
+  function group(){
+    parent=new T.Group()
+    scene.add(parent)
+    return parent
+  }
+  const shelves=group()
+  for(const x of [-6,-2.32])box(x,3.78,-5.3,.16,7.56,.18,steel)
+  for(let i=0;i<4;i++){
+    const y=.28+i*1.89
+    box(-4.16,y,-6,3.88,.16,1.53,'#f58423')
+    if(i%2)tub(-4.14,y+.08,-6,3.37,1.33,1.26,'#20859f')
+    else for(const x of [-5,-3.28])carton(x,y+.08,-6,1.55,1.32,1.19)
+  }
+  const workshop=group()
+  box(4.24,3.2,-6.63,3.99,6.4,.16,steel)
+  for(const x of [2.6,5.9])box(x,1.38,-5,.21,2.76,.24,steel)
+  box(4.25,2.8,-5.65,4.05,.22,2.13,'#bb6b33')
+  box(4.25,6.5,-5.99,4.04,.22,1.68,dark)
+  box(4.25,6.36,-5.28,3.8,.11,.15,lamp)
+  box(3.5,4.87,-6.5,2,2.03,.08,new T.MeshBasicMaterial({map:paint(256,256,c=>{
+    c.fillStyle='#1768ae';c.fillRect(0,0,256,256)
+    c.strokeStyle='#b6ebff';c.lineWidth=4
+    for(let i=0;i<5;i++)c.strokeRect(24+i*42,212,38,-[80,140,174,67,98][i])
+    c.fillStyle='#fff';c.font='bold 23px sans-serif';c.fillText('M + J',21,36)
+  })}))
+  for(const x of [4.9,5.55]){
+    box(x,4.52,-6.43,.15,1.32,.13,yellow)
+    box(x,5.18,-6.42,.53,.24,.15,edge)
+  }
+  tub(3.13,2.92,-5.58,1.14,.54,1.22,'#df512f')
+  const door=group()
+  for(const x of [-2.06,2.06])box(x,3.35,-6.1,.32,6.7,.6,stripes)
+  box(0,6.93,-6.17,4.48,.99,.72,dark)
+  box(0,6.94,-5.78,3.46,.77,.09,new T.MeshBasicMaterial({map:paint(512,128,c=>{
+    c.fillStyle='#ffbe21';c.fillRect(0,0,512,128)
+    c.fillStyle='#131d2c';c.font='bold 104px sans-serif';c.textAlign='center';c.fillText('BAY 20',256,102)
+  })}))
+  const locked=group()
+  for(let i=0;i<16;i++)box(0,.2+i*.4,-6.28,3.95,.39,.19,i%2?edge:'#415572')
+  for(let i=0;i<4;i++)box(0,.15,-5.74+i*.43,3,.3,.34,'#905137')
+  carton(0,.3,-5.17,2.88,1.84,1.57)
+  const inside=group()
+  box(0,3.26,-7.2,4.55,6.52,.2,new T.MeshBasicMaterial({color:0x0c1d50}))
+  for(let i=-3;i<=3;i++){
+    const h=2+[1,2,0,3,1,2,0][i+3]
+    box(i*.55,h/2,-6.45,.51,h,.56,i%2?steel:'#236abc')
+    for(let j=1;j<h*2;j++)box(i*.55,j*.49,-6.15,.28,.21,.05,lamp,false)
+  }
+  return {slab,update(phase,opened){
+    shelves.visible=phase>=1
+    workshop.visible=phase>=2
+    door.visible=phase>=3
+    locked.visible=phase>=3&&!opened
+    inside.visible=opened
+  }}
 }

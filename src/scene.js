@@ -1,3 +1,6 @@
+import {brickRoller} from './roller.js'
+import {chapter} from './expedition.js'
+import {ROLLER,VAC} from './game.js'
 import {treasure} from './treasure.js'
 import * as T from 'three'
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js'
@@ -77,7 +80,9 @@ export function warehouse(canvas){
   renderer.shadowMap.type=T.PCFShadowMap
   const scene=new T.Scene(),camera=new T.PerspectiveCamera(34,1,1,105)
   scene.background=new T.Color('#344665')
-  const slab=room(scene).clone()
+  const building=room(scene)
+  const slab=building.slab.clone()
+  let phase=-1,opened=false
   slab.receiveShadow=false
   slab.visible=false
   const bed=document.createElement('canvas')
@@ -290,24 +295,60 @@ export function warehouse(canvas){
       if(refresh&&!b.lifted)reveal(b,rest)
     }
   }
+  // Only inspect the uphill lip of a worked pocket. Shifting the same
+  // patches that pickups use keeps the slide visible across reloads.
+  function collapse(x,y,depth,lifted){
+    if(depth<2.5||current.elapsed-(current.lastSlide??-10)<24)return
+    const r=height*.14,donors=[]
+    for(let j=row(y-r*1.5);j<=row(y-r*.45);j++){
+      for(let i=col(x-r);i<=col(x+r);i++){
+        for(const b of grid[j*cols+i]){
+          if(b.busy||digs[b.patch]||lifted.includes(b)||b.y>y-r*.4||
+            b.y<y-r*1.45||Math.abs(b.x-x)>r||b.x<0||b.x>width)continue
+          donors.push(b)
+        }
+      }
+    }
+    if(donors.length<6)return
+    current.lastSlide=current.elapsed
+    current.slides++
+    const now=performance.now()
+    donors.sort((a,b)=>b.y-a.y)
+    for(const b of donors.slice(0,Math.min(32,256-flying.length))){
+      if(!digs[b.patch]){
+        digs[b.patch]=1
+        uncover(b.patch)
+      }
+      if(!current.motion)continue
+      b.busy=true
+      flying.push({b,x:b.x,y:b.y,toX:x+(random()-.5)*r*.68,toY:y+random()*r*.33,
+        start:now+(y-b.y)*220/r+random()*70,slide:true,spin:random()*6-3,
+        size:size*height/(b.depth*shader.uniforms.frustum.value.y)})
+    }
+    if(current.motion)animate()
+  }
   function dig(x,y,n,rig,active){
     if(!grid)return
     // The first pieces come out individually. Later grabs cut wider paths,
     // while the centre of a sustained sweep gradually reaches the floor.
     const lifted=[]
     const cuts=active?Math.min(n,2+Math.floor(rig/4)):1
-    const radius=height*(.016+.004*rig)
+    const deep=rig>=VAC&&current.mode===1
+    const radius=height*(.016+.004*rig)*(deep ? .38 : 1)
+    let steepest=0
     for(let i=0;i<cuts;i++){
       const a=i*2.4+(x+y)*.07
       const r=radius*Math.sqrt(i/cuts)
-      const b=nearest(x+Math.cos(a)*r,y+Math.sin(a)*r,true)
+      const b=rig===ROLLER?nearest(x+55*(i-1),y,true):nearest(x+Math.cos(a)*r,y+Math.sin(a)*r,true)
       if(!b)continue
       const id=b.patch,depth=digs[id]||0
+      steepest=Math.max(steepest,depth)
       if(depth>=8)continue
       if(!b.busy&&!depth)lifted.push(b)
-      digs[id]=depth ? Math.min(8,depth+(active ? .5 : .125)) : 1
+      digs[id]=depth ? Math.min(8,depth+(active ? (deep?1.5:.5) : .125)) : 1
       uncover(id)
     }
+    if(active)collapse(x,y,steepest,lifted)
     return lifted
   }
   const projected=new T.Vector3()
@@ -366,6 +407,7 @@ export function warehouse(canvas){
       }
     }
     for(const g of batches){upload(g.base);upload(g.shadow)}
+    building.update(phase,opened)
     fillReserves(Math.max(0,1-stage/34),camera)
     renderer.setRenderTarget(source)
     renderer.render(scene,camera)
@@ -432,7 +474,10 @@ export function warehouse(canvas){
   part(.83,.62,.89,.52,-.24,0x1174ff)
   part(.56,1.05,.56,1.12,-.24,0x223655)
   for(let i=0;i<4;i++)part(.65,.09,.65,.85+i*.24,-.24,0x6086ac)
-  const nozzle=new T.Mesh(mergeGeometries(parts),new T.MeshPhongMaterial({vertexColors:true}))
+  const head=new T.Mesh(mergeGeometries(parts),new T.MeshPhongMaterial({vertexColors:true}))
+  const {body,drum}=brickRoller()
+  const nozzle=new T.Group()
+  nozzle.add(head,body)
   nozzle.visible=false;front.add(nozzle)
   const refill=[]
   const fall=new T.Object3D()
@@ -531,11 +576,23 @@ export function warehouse(canvas){
     for(const g of batches)g.stream.count=0
     if(nozzle.visible){
       intake.lerp(aim,1-Math.pow(.62,dt/16.67))
-      place(nozzle,intake.x,intake.y,29+(nozzle.userData.rig-5)*1.8)
-      nozzle.rotation.set(-.25,-.28,-.54)
-      flow.visible=now-lastPull<650
+      const rolling=nozzle.userData.rig===ROLLER
+      body.visible=rolling
+      head.visible=!rolling
+      if(rolling){
+        place(nozzle,intake.x,intake.y,37)
+        nozzle.quaternion.copy(camera.quaternion)
+        nozzle.rotateY(-.24);nozzle.rotateX(-.28)
+        drum.rotation.x=now*.013
+      }else{
+        place(nozzle,intake.x,intake.y,29+(nozzle.userData.rig-VAC)*1.8)
+        nozzle.rotation.set(-.25,-.28,-.54)
+        head.scale.x=[1.16,.62,1][current.mode]
+        head.material.color.setHex([0xffffff,0xffad83,0x72ffff][current.mode])
+      }
+      flow.visible=!rolling&&now-lastPull<650
       if(flow.visible){
-        place(flow,intake.x,intake.y,150+nozzle.userData.rig*14,.89)
+        place(flow,intake.x,intake.y,(150+nozzle.userData.rig*14)*(current.mode===1 ? .55 : 1),.89)
         flow.quaternion.copy(camera.quaternion)
         flow.material.uniforms.time.value=now*.001
         flow.material.uniforms.power.value=1-T.MathUtils.smoothstep(now-lastPull,290,650)
@@ -544,6 +601,18 @@ export function warehouse(canvas){
     for(let i=flying.length-1;i>=0;i--){
       const {b,x,y,toX,toY,start,vac,spin,arc,size,rig}=flying[i]
       if(now<start)continue
+      if(flying[i].slide){
+        const t=(now-start)/550
+        if(t>=1){b.busy=false;flying.splice(i,1);continue}
+        const bounce=Math.abs(Math.sin(t*9.425))*(1-t)*18
+        place(particle,x+(toX-x)*t,y+(toY-y)*t*t-bounce,size*Math.min(1,(1-t)*6))
+        particle.quaternion.copy(b.rotation);particle.rotateX(-5*t);particle.rotateZ(spin*t)
+        particle.updateMatrix()
+        const stream=b.group.stream
+        stream.setMatrixAt(stream.count,particle.matrix)
+        stream.setColorAt(stream.count++,color.setHex(b.color))
+        continue
+      }
       if(!b.lifted)lift(b,now,rig)
       const t=(now-start)/(vac?335:480)
       if(t>=1){flying.splice(i,1);continue}
@@ -551,7 +620,7 @@ export function warehouse(canvas){
       const u=vac?t*t:t*t*(3-2*t)
       const bend=Math.sin(t*Math.PI)
       const endX=vac?intake.x:toX,endY=vac?intake.y:toY
-      const curl=vac?bend*.22:0
+      const curl=vac&&rig!==ROLLER?bend*.22:0
       place(mesh,x+(endX-x)*u+bend*arc-(endY-y)*curl,
         y+(endY-y)*u-bend*(vac?12:79+arc*.4)+(endX-x)*curl,
         size*(1-u*.88+bend*.25))
@@ -628,7 +697,9 @@ export function warehouse(canvas){
       const cleared=.4*Math.log1p(progress*2e8)/Math.log1p(2e8)+.6*progress
       const step=Math.floor(cleared*40)
       const next=progress>=1?0:Math.round(positions.length*(1-step/40))
-      if(level!==next||digs!==history){
+      if(level!==next||digs!==history||phase!==chapter(state)||opened!==state.bayOpen){
+        phase=chapter(state)
+        opened=state.bayOpen
         // As a new layer is exposed some loose pieces settle into old
         // depressions. Concentrated digging leaves the deepest cuts.
         if(digs===history&&step>stage){

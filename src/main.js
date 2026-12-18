@@ -1,3 +1,9 @@
+import {finds,chapter,chapters,canOpen,depthFor,modes} from './expedition.js'
+import {hunt,keepFind,sweep,ROLLER,excavate} from './game.js'
+import {showroom} from './showroom.js'
+import wideIcon from 'lucide-static/icons/move-horizontal.svg'
+import deepIcon from 'lucide-static/icons/arrow-down.svg'
+import scanIcon from 'lucide-static/icons/scan-line.svg'
 import {warehouse} from './scene.js'
 import {block,coin,tray,arrows,trophy,hand,model,shoes,inspector,pizza} from './art.js'
 import {loadGame,reachable,peekingSet,site,uncovered,clearedSet,FREE_AFTER,nextFree,sparkDelay,perks,level,perkValue,options,bonus,value,TOTAL,initial,gear,collect,full,startSort,duration,price,available,buy,advance,rigs,sets,remaining,throughput,branches,editions,AUTO,VAC} from './game.js'
@@ -38,6 +44,15 @@ const play=$('play'),panel=$('panel')
 html('logo',block());html('coin',coin);html('bin',tray)
 html('upgrades',arrows+'Upgrades');html('sets',trophy+'Sets')
 html('settings',cog);html('close',close)
+html('modes',modes.map(([name,info],i)=>`<button data-mode="${i}" title="${info}">${[wideIcon,deepIcon,scanIcon][i]}${name}</button>`).join(''))
+for(const b of $('modes').children)b.onclick=()=>{
+  sync()
+  s.mode=Number(b.dataset.mode)
+  scene.hideTool?.()
+  notice(modes[s.mode][1],1700)
+  sound(520+s.mode*175)
+  hud();save();schedule()
+}
 const scene=warehouse($('room'))
 const spots=[[.32,.41],[.68,.56],[.53,.32]]
 let targets=spots
@@ -85,13 +100,18 @@ function hud(){
   const amount=s.tray?'<small>'+money(value(s)+(ready?bonus(s,ready):0))+(full(s)&&level(s,5)?' · Bulk':'')+'</small>':''
   html('sale',s.sort?'Sorting…':s.sold===TOTAL?'Sold out':coin+'<span>Sort &amp; Sell'+amount+'</span>')
   $('upgrades').classList.toggle('ready',options.some(i=>available(s,i))&&s.sold!==TOTAL)
+  $('modes').hidden=!g.vac||s.sold===TOTAL
+  for(const b of $('modes').children)b.setAttribute('aria-pressed',String(+b.dataset.mode===s.mode))
+  $('bay').hidden=!canOpen(s)||s.bayOpen
   let message=''
-  if(s.sold===TOTAL)message='Storage unit cleared!'
+  if(s.sold===TOTAL)message=target?`<span>Final sweep · Dig out <b>${target.name}</b> ${Math.round(uncovered(s,target)*100)}%</span>`:'Storage unit cleared!'
   else if(ready)message=`<span>${target.name} · <b>+${money(bonus(s,target))} on sale</b></span>`
   else if(full(s)&&!s.sort)message='Tray full · <b>Sort &amp; Sell</b>'
   else if(s.work>=FREE_AFTER-60)message=freeLabel()
-  else if(target&&s.exposed)message=`<span>Dig out <b>${target.name}</b> · ${Math.round(uncovered(s)*100)}%</span>`
+  else if(target&&uncovered(s,target))message=`<span>Dig out <b>${target.name}</b> · ${Math.round(uncovered(s,target)*100)}%</span>`
+  else if(target?.pattern)message='<span>Lost object · Dig under the <b>blue arrow</b></span>'
   else if(target)message='<span>Dig under the <b>gold arrow</b></span>'
+  else if(s.mode===2&&(sets[s.discovered]||finds[s.lost]))message='Next signal in '+fmt(Math.max(0,Math.min(depthFor(s,sets[s.discovered]),depthFor(s,finds[s.lost]))-s.sold-s.tray))+' pieces'
   else if(s.boost)message='⚡ '+perkValue(s,8)/100+'× pickup · '+Math.ceil(s.boost)+'s'
   else if(!s.sold&&!s.tray)message=hand+'<span><b>Hold or drag</b> to collect bricks</span>'
   else if(!s.sold)message='<span>At 2 per grab, that’s <b>10 billion grabs</b></span>'
@@ -122,6 +142,7 @@ function sound(freq,length=.085,delay=0,gain=.04,type='sine'){
   o.connect(v);v.connect(audio.destination);o.start(t);o.stop(t+length)
 }
 function unlock(){
+  if(s.muted)return
   try{audio??=new AudioContext();if(audio.state==='suspended')audio.resume().catch(()=>{})}catch{}
 }
 document.addEventListener('pointerdown',unlock)
@@ -151,14 +172,22 @@ function burst(x,y){
   }
 }
 let untilPickup=0,last=performance.now(),timer,sortBar,paused=false
+function celebrate(item,target){
+  if(!item)return
+  $('sets').classList.add('ready')
+  chime(810);buzz([12,35,12])
+  burst(target.x,target.y+play.getBoundingClientRect().top)
+  notice(`<div class="gift">${model(item)}<div><div class="label">${item.pattern?'Lost &amp; found · '+s.lost+'/'+finds.length:'Collector set'}</div>${item.name}<br><em>${item.pattern?'Read the clue in Sets':'+'+money(bonus(s,item))}</em></div></div>`,2700)
+  changed();save()
+}
 function pick(active){
   const rect=play.getBoundingClientRect(),g=gear(s)
   if(!active&&!g.vac||s.sort||full(s))return
   let x=active?pointer.x:rect.width*(.5+.2*Math.sin(s.elapsed*1.2))
   let y=active?pointer.y:rect.height*(.5+.093*Math.cos(s.elapsed*2))
-  const item=sets[s.discovered]
+  const item=hunt(s)||sets[s.discovered]
   const target=item&&site(item,rect.width,rect.height)
-  if(target&&reachable(s)&&!clearedSet(s)&&(pointer?.id==='key'||!active)){
+  if(target&&hunt(s)&&!clearedSet(s)&&(pointer?.id==='key'||(!active&&(!item.pattern||s.mode===2)))){
     x=target.x;y=target.y
   }
   const spark=active&&targets.some(([u,v])=>Math.hypot(x-u*rect.width,y-v*rect.height)<Math.max(37,rect.height*.064)*perkValue(s,10)/100)
@@ -166,27 +195,36 @@ function pick(active){
     s.boost=perkValue(s,9);cooldown=sparkDelay(s);shine();burst(x,y+rect.top);chime(800)
   }
   const wasReady=clearedSet(s)
-  const n=collect(s,target&&{x:(x-target.x)/target.size,y:(y-target.y)/target.size})
+  const aim=target&&(active||!item.pattern||s.mode===2)&&{id:item.id,x:(x-target.x)/target.size,y:(y-target.y)/target.size}
+  const n=collect(s,aim)
   if(!n)return
+  const slides=s.slides
+  const lifted=scene.dig?.(x,y,n,s.rig,active)
+  if(s.slides!==slides){
+    if(aim)excavate(s,aim)
+    float('Landslide!',x,y+rect.top-38,0,-90,'#ffdc40',990)
+    for(let i=0;i<8;i++)sound(220+i*42,.18,i*.055,.04,'triangle')
+    buzz([18,40,20])
+  }
+  celebrate(keepFind(s),target)
   if(!wasReady&&clearedSet(s)){
     chime(890);buzz([12,35,12])
     burst(target.x,target.y+rect.top)
   }
-  // Record excavation independently of animation quality or motion settings.
-  const lifted=scene.dig?.(x,y,n,s.rig,active)
+  const intake=s.rig>=ROLLER
   const trayRect=$('bin').getBoundingClientRect()
   const tx=trayRect.left+trayRect.width/2,ty=trayRect.top+trayRect.height/2-rect.top
   if(s.motion){
     // One visible brick per piece at first, then a growing stream of samples.
     const max=Math.min(n,g.vac?12+2*s.rig:6+2*s.rig)
     const count=scene.samples?scene.samples(max):Math.min(n,4)
-    const radius=Math.min(rect.width*.39,19+s.rig*7+s.mods[0]*5)
+    const radius=Math.min(rect.width*.39,19+s.rig*7+s.mods[0]*5)*(g.vac&&s.mode===1 ? .45 : 1)
     for(let i=0;i<count;i++){
       const a=i*2.4+s.elapsed
       const r=i===0&&!g.vac?0:radius*Math.sqrt((i+1)/count)
-      const px=x+r*Math.cos(a),py=y+r*Math.sin(a)+(g.vac?28:0)
+      const px=x+r*Math.cos(a),py=y+(s.rig===ROLLER?24+r*Math.sin(a)*.35:r*Math.sin(a)+(g.vac?28:0))
       const b=lifted?.[i]??scene.nearest(px,py)
-      if(scene.fly)scene.fly(b,b?.x??px,b?.y??py,g.vac?x:tx,g.vac?y:ty,g.vac,i/count,s.rig)
+      if(scene.fly)scene.fly(b,b?.x??px,b?.y??py,intake?x:tx,intake?y:ty,intake,i/count,s.rig)
       else if(i<4)float(block(),px,py+rect.top,tx-px,ty-py)
     }
     float('+'+fmt(n),x+12,y+rect.top-(g.vac?49:25),12,-66,s.boost?'#ffe252':'#fff',g.vac?330:600)
@@ -200,16 +238,28 @@ function pick(active){
   untilPickup=active?g.period:g.idle
   hud()
 }
+let sweepTimer
+function finalSweep(){
+  const item=hunt(s)
+  if(!pointer||!item)return
+  const target=site(item,play.clientWidth,play.clientHeight)
+  const {x,y}=pointer.id==='key'?target:pointer
+  const found=sweep(s,{id:item.id,x:(x-target.x)/target.size,y:(y-target.y)/target.size})
+  celebrate(found,target)
+  hud()
+  if(!found)sweepTimer=setTimeout(finalSweep,185)
+}
 function startPick(x,y,id){
-  if(panel.open||s.sold===TOTAL||pointer)return
+  if(panel.open||pointer)return
   sync()
-  if(s.sold===TOTAL)return
+  if(panel.open)return
   pointer={x,y,id}
+  if(s.sold===TOTAL)return finalSweep()
   if(full(s)&&!s.sort)pop('sell')
   else if(!s.sort&&(untilPickup<=0||s.rig>=VAC&&untilPickup>gear(s).period))pick(true)
   schedule()
 }
-function release(){pointer=null}
+function release(){pointer=null;clearTimeout(sweepTimer)}
 play.onpointerdown=e=>{
   if(e.button!==0||pointer)return
   play.setPointerCapture(e.pointerId)
@@ -218,7 +268,7 @@ play.onpointerdown=e=>{
 play.onpointermove=e=>{
   if(pointer?.id===e.pointerId){
     pointer.x=e.clientX;pointer.y=e.clientY-play.getBoundingClientRect().top
-    if(s.rig>=VAC&&s.motion&&!s.sort)scene.moveTool?.(pointer.x,pointer.y,s.rig)
+    if(s.sold<TOTAL&&s.rig>=ROLLER&&s.motion&&!s.sort)scene.moveTool?.(pointer.x,pointer.y,s.rig)
   }
 }
 play.onlostpointercapture=e=>{if(pointer?.id===e.pointerId)release()}
@@ -236,7 +286,7 @@ $('sell').onclick=()=>{
   if(startSort(s)){sound(355,.15);buzz(8);hud();save()}
   schedule()
 }
-function sold({found,earn,upgrade}){
+function sold({found,earn,upgrade},previous){
   untilPickup=0
   if(pointer||!gear(s).vac||found.length||upgrade)chime(found.length||upgrade?720:480)
   pop('wallet')
@@ -254,6 +304,11 @@ function sold({found,earn,upgrade}){
     pop('upgrades')
     gift+=`<div class="gift">${arrows}<div><div class="label">Free upgrade</div>${upgrade.name}<br><em>+${upgrade.gain}% overall speed</em></div></div>`
   }
+  if(chapter(s)!==previous){
+    const [,name,clue]=chapters[chapter(s)]
+    gift+=`<div><em>${name}</em><br>${clue}</div>`
+    $('sets').classList.add('ready')
+  }
   if(gift)notice(gift,upgrade?4200:3600)
   hud();save()
   if(s.sold===TOTAL){scene.hideTool?.();shine();finish()}
@@ -266,6 +321,7 @@ function sync(){
   if(paused||s.sold===TOTAL)return
   const oldBoost=Math.ceil(s.boost),oldWork=Math.floor(s.work)
   const sorting=!!s.sort
+  const previous=chapter(s)
   const sale=advance(s,dt)
   if(!sorting)untilPickup-=dt
   if(oldWork!==Math.floor(s.work)||oldBoost!==Math.ceil(s.boost))changed()
@@ -280,7 +336,7 @@ function sync(){
   }
   if(sale){
     sortBar?.cancel();sortBar=null
-    sold(sale)
+    sold(sale,previous)
   }else if(oldBoost!==Math.ceil(s.boost)||(s.work>=FREE_AFTER-60&&oldWork!==Math.floor(s.work)))hud()
 }
 function schedule(){
@@ -331,7 +387,14 @@ function pauseGame(){
 pauseGame()
 schedule()
 
+let disposeGallery
+function leaveGallery(){
+  disposeGallery?.()
+  disposeGallery=null
+  panel.classList.remove('gallery')
+}
 function openPanel(title,content){
+  leaveGallery()
   release()
   panel.classList.toggle('shop',title==='Upgrades')
   $('panelTitle').textContent=title
@@ -339,7 +402,7 @@ function openPanel(title,content){
   if(!panel.open){panel.showModal();pauseGame();$('content').scrollTop=0}
 }
 $('close').onclick=()=>panel.close()
-panel.onclose=()=>{save();pauseGame()}
+panel.onclose=()=>{leaveGallery();save();pauseGame()}
 panel.onclick=e=>{if(e.target===panel&&!(e.clientX>=panel.offsetLeft&&e.clientX<=panel.offsetLeft+panel.offsetWidth&&e.clientY>=panel.offsetTop&&e.clientY<=panel.offsetTop+panel.offsetHeight))panel.close()}
 function stats(g){return [g.batch,g.capacity,g.rate]}
 function perkText(i,n){
@@ -382,7 +445,7 @@ function shop(tab=0,previous=0){
   }).join('')
   const done=s.mods.every(n=>n===3)
   const step=next<rigs.length?`<div class="item next"><div><div class="label">Next tool</div><h3>${rigs[next]}</h3>
-    <p>${next===AUTO?'Unlock auto-sort':next===VAC?'Collect hands-free':'Collect '+fmt(gear({...initial(),rig:next}).batch)+' per grab'}</p></div>
+    <p>${next===AUTO?'Unlock auto-sort':next===ROLLER?'Roll a wide path into a bin':next===VAC?'Hands-free · Wide, Deep &amp; Scan':'Collect '+fmt(gear({...initial(),rig:next}).batch)+' per grab'}</p></div>
     <button data-buy="3" class="buy blue" ${available(s,3)?'':'disabled'}>$${fmt(price(s,3))}</button></div>
     <p class="center">${done?'Your next tool is unlocked.':'Max all three gear upgrades for the next tool.'}</p>`:`<p class="center">Final tool equipped${s.overdrive?' · Overdrive '+s.overdrive:''}</p>`
   const speed=throughput(s),unsold=TOTAL-s.sold
@@ -424,33 +487,69 @@ function shop(tab=0,previous=0){
   }
 }
 $('upgrades').onclick=()=>{sync();if(!panel.open)shop()}
+function gallery(index=Math.max(0,s.discovered-1)){
+  openPanel('Showroom','')
+  panel.classList.add('gallery')
+  $('content').scrollTop=0
+  disposeGallery=showroom($('content'),s,index,album)
+}
+function enterBay(){
+  if(!canOpen(s))return
+  if(!s.bayOpen){
+    s.bayOpen=true;chime();hud();save()
+  }
+  gallery(sets.length)
+}
+$('bay').onclick=enterBay
+function journal(){
+  const next=finds[s.lost]
+  const depth=depthFor(s,next)-s.sold-s.tray
+  const hint=!next?'The forklift is ready.':depth>0&&!s.trace?`Next object in ${fmt(depth)} pieces.`:hunt(s)?.pattern?'Follow the blue arrow on the pile.':'Finish the current set to see the next object.'
+  openPanel('Lost & found',`<div class="row"><button class="link" id="back">‹ Sets</button><em>${s.lost} / ${finds.length} recovered</em></div>
+    <div class="summary">Bay 20 <em>${s.slides} landslides</em></div>
+    <p>${s.bayOpen?'Mira &amp; Jules built an entire miniature city for their wedding. You found the night train home.':hint+' Open the shutter with all ten objects and 12 billion pieces sold.'}</p>
+    ${canOpen(s)?`<button class="buy green" id="door">${s.bayOpen?'Visit the city':'Open Bay 20'}</button>`:''}
+    <h3 class="section">Warehouse log</h3>
+    ${chapters.slice(0,chapter(s)+1).reverse().map(([,title,story])=>`<p><em>${title}</em> · ${story}</p>`).join('')}
+    <h3 class="section">Recovered objects</h3>
+    ${finds.slice(0,s.lost).reverse().map(item=>`<div class="item featured">${model(item)}<div><h3>${item.name}</h3><p>${item.story}</p></div></div>`).join('')||'<p>Look for a blue arrow. Keep digging there to see what was left behind.</p>'}`)
+  $('content').scrollTop=0
+  $('back').onclick=album
+  if($('door'))$('door').onclick=enterBay
+}
 function album(){
   $('sets').classList.remove('ready')
   const count=s.discovered
   const item=sets[count],percent=Math.round(uncovered(s)*100)
   let hint=''
-  if(s.sold===TOTAL)hint='Missed this run'
+  if(s.sold===TOTAL)hint='Close this panel and dig in the final sweep'
   else if(clearedSet(s))hint='Ready to sell with this tray'
-  else if(peekingSet(s))hint=percent+'% uncovered · Dig under the gold arrow'
-  else if(reachable(s))hint='Start digging near the middle of the pile'
-  else if(item)hint='Dig '+fmt(item.buriedUntil-s.sold-s.tray)+' more pieces to reach this layer'
+  else if(peekingSet(s)===item&&item)hint=percent+'% uncovered · Dig under the gold arrow'
+  else if(reachable(s))hint=hunt(s)?.pattern?'Recover the blue object or use Wide mode':'Start digging near the middle of the pile'
+  else if(item)hint='Dig '+fmt(depthFor(s,item)-s.sold-s.tray)+' more pieces to reach this layer'
   const headline=item?`<div class="item featured">${model(item)}
       <div><div class="label">Next discovery · +${money(bonus(s,item))}</div><h3>${editions[item.edition]} ${item.name}</h3><p>${hint}</p>
       <div class="track"><div style="width:${percent}%"></div></div></div></div>`:''
   openPanel('Collector sets',`<div class="row"><h3>${count} / ${sets.length} found</h3>${trophy}</div>
-    ${headline}<p>Free each model to reach the next one. Selling the tray adds it to your album and pays its bonus. The hands-free vacuum can help dig it out.</p>
-    ${editions.map((ed,k)=>`<h3 class="section">${ed} edition</h3><div class="album">${sets.slice(k*15,k*15+15).map(t=>`<div class="card ${t.id>=count?'locked':''}">${model(t)}${t.name}<br><em>+$${fmt(bonus(s,t))}</em></div>`).join('')}</div>`).join('')}`)
+    <div class="explore"><button id="walk">Walk showroom</button><button id="journal">Lost &amp; found · ${s.lost}/10</button></div>
+    ${headline}<p>${!item?'All 45 recovered! Tap any model to visit its display.':s.sold===TOTAL?'Follow the arrow in the empty unit. Each recovered model pays its bonus immediately.':'Free each model to reach the next one. Selling the tray adds it to your album and pays its bonus. The hands-free vacuum can help dig it out.'}</p>
+    ${editions.map((ed,k)=>`<h3 class="section">${ed} edition</h3><div class="album">${sets.slice(k*15,k*15+15).map(t=>`<button data-exhibit="${t.id}" ${t.id>=count?'disabled':''} class="card ${t.id>=count?'locked':''}">${model(t)}${t.name}<br><em>+$${fmt(bonus(s,t))}</em></button>`).join('')}</div>`).join('')}`)
+  $('content').scrollTop=0
+  $('walk').onclick=()=>gallery()
+  $('journal').onclick=journal
+  for(const b of panel.querySelectorAll('[data-exhibit]'))b.onclick=()=>gallery(Number(b.dataset.exhibit))
 }
 $('sets').onclick=()=>{sync();if(!panel.open)album()}
 function clock(){
   return Math.floor(s.elapsed/3600)+'h '+Math.floor(s.elapsed%3600/60)+'m'
 }
 function finish(){
-  openPanel('Unit cleared!',`<div class="center finish">${trophy}<div class="big">20,000,000,000</div><h3>Every last piece sold</h3><p>${clock()} played · ${s.discovered} of ${sets.length} sets found</p><p>Final balance <em>$${exact(s.money)}</em></p><button class="green buy" id="album">See your collection</button></div>`)
+  openPanel('Unit cleared!',`<div class="center finish">${trophy}<div class="big">20,000,000,000</div><h3>Every last piece sold</h3><p>${clock()} played · ${s.discovered} of ${sets.length} sets found</p><p>Final balance <em>$${exact(s.money)}</em></p><p>${s.lost} of 10 lost objects · ${s.slides} landslides</p><p>${hunt(s)?'Close to dig for missed finds in the final sweep.':'Visit Bay 20 in Lost &amp; found.'}</p><button class="green buy" id="album">See your collection</button></div>`)
   $('album').onclick=album
 }
 function toggle(name){
   s[name]=!s[name];hud();save()
+  if(name==='muted'&&!s.muted)unlock()
   if(!s.motion)scene.hideTool?.()
   document.body.classList.toggle('still',!s.motion)
   sound(684)
@@ -464,9 +563,12 @@ function settings(){
     <h3>How to play</h3>
     <p>Hold or drag over the pile to fill your tray. Keep digging in one spot to expose the lower layers. The game saves your digging marks. Grab a sparkle for ${perkValue(s,9)} seconds of faster collecting. Sort &amp; Sell pays ${perkText(4,perkValue(s,4))} per piece, plus any full-tray and collector bonuses.</p>
     <p>Watch for a gold arrow. Dig around the exposed set to uncover it, then sell the tray for a bonus. Check Sets to see your progress. Let go to give a hands-free vacuum a chance to seek it out.</p>
+    <p>Tool 5 is a push roller. Drag across the pile to scoop a wide strip into the bin. Dig repeatedly below a steep patch to trigger a landslide.</p>
+    <p>From tool 6, Wide is fastest. Deep cuts twice as many sections per grab. Scan reaches items 8% earlier and steers the vacuum toward lost objects. Follow blue arrows to recover them or check Sets → Lost &amp; found.</p>
     <p>Use Gear to increase carrying capacity, pickup size and sorting speed. Sales, Boosts and Extras improve every tool. Auto-sort sells full trays. Vacuums keep gathering while you play. Hold to speed them up.</p>
     <p>Work for four minutes without an upgrade and your next sale fits a free one. It improves your lowest gear level, unlocks the next tool when all three are maxed, or adds Overdrive to a fully upgraded Quantum vacuum. Each upgrade restarts the timer.</p>
     <p>Workshop estimates assume continuous collecting, immediate sales and no temporary boosts or future upgrades. Each tray upgrade also cuts handling time.</p>
+    <p>Tap a recovered model in Sets to visit the showroom. Drag to look around and use the on-screen arrows or WASD to walk.</p>
     <p>On a keyboard, hold Space to pick up and press S to sell.</p>
     <h3>Play offline</h3>
     <p>${saveFailed?'Saving is unavailable in this browser.':'Progress saves on this device.'} To install, use Install app in your browser menu or Share → Add to Home Screen on iPhone. The game pauses in menus and in the background.</p>

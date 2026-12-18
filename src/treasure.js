@@ -67,11 +67,11 @@ export function treasure(canvas,renderer,geometry,cover){
   let last='',cached=-1
   return function paint(state,force=false){
     const item=peekingSet(state)
-    const mask=state.exposed
+    const mask=item?.pattern?state.trace:state.exposed
     if(!item){arrow.hidden=layer.hidden=true;last='';return}
     const w=canvas.clientWidth,h=canvas.clientHeight
     if(!w||!h)return
-    const key=[item.id,mask,w,h].join()
+    const key=[item.id,mask,w,h,state.mode].join()
     if(last===key&&!force)return
     last=key
     const {x,y,size}=site(item,w,h)
@@ -84,8 +84,10 @@ export function treasure(canvas,renderer,geometry,cover){
     layer.width=layer.height=d
     layer.hidden=false
     Object.assign(layer.style,{left:(x-size/2)+'px',top:(y-size/2)+'px',width:size+'px',height:size+'px'})
-    const ready=uncovered(state)===1
+    const ready=uncovered(state,item)===1
     arrow.hidden=ready
+    arrow.classList.toggle('lost',!!item.pattern)
+    layer.classList.toggle('scan',state.mode===2)
     arrow.style.left=x+'px'
     arrow.style.top=y-size*(mask ? .39 : .20)+'px'
     const open=mask|(1<<7)
@@ -120,6 +122,6 @@ export function treasure(canvas,renderer,geometry,cover){
       ctx.globalCompositeOperation='source-over'
     }
     layer.dataset.set=item.name
-    layer.dataset.exposed=String(Math.round(uncovered(state)*100))
+    layer.dataset.exposed=String(Math.round(uncovered(state,item)*100))
   }
 }

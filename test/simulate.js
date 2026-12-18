@@ -1,4 +1,4 @@
-import {sets,TOTAL,initial,gear,collect,full,startSort,price,available,buy,advance,options,perkValue,sparkDelay} from '../src/game.js'
+import {VAC,hunt,keepFind,TOTAL,initial,gear,collect,full,startSort,price,available,buy,advance,options,perkValue,sparkDelay} from '../src/game.js'
 
 export const profiles=[
   {name:'Focused',active:1,sellDelay:.3,shopping:15,boostRate:.85},
@@ -9,7 +9,7 @@ export const profiles=[
 
 // Only real purchases and fitted upgrades end a gap. Multiple purchases at
 // one visit are a single event. Include both the opening and the final stretch.
-export function simulate({active,sellDelay,shopping,boostRate,handsFree=false},strategy='all'){
+export function simulate({active,sellDelay,shopping,boostRate,handsFree=false},strategy='all',mode=0){
   const s=initial(),gaps=[],stages=[]
   let nextShop=0,boost=0,last=0,free=0,paid=0
   const choices=strategy==='gear'?[0,1,2,3]:strategy==='none'?[]:options
@@ -25,12 +25,16 @@ export function simulate({active,sellDelay,shopping,boostRate,handsFree=false},s
       nextShop=s.elapsed+shopping
     }
     if(s.elapsed>boost&&boostRate){s.boost=perkValue(s,9);boost=s.elapsed+sparkDelay(s)/boostRate}
+    if(s.rig>=VAC)s.mode=mode
     const g=gear(s)
-    const item=sets[s.discovered]
+    const item=hunt(s)
     // Unattended vacuums steer to the exposed model. Manual players
     // follow the hint at different points in the search interval.
-    const search=item&&s.sold+s.tray>=item.at-(handsFree&&g.vac?1:active)*(item.at-item.buriedUntil)
+    const unattended=handsFree&&g.vac
+    const search=item&&(mode===2||(item.pattern?!unattended:
+      s.sold+s.tray>=item.at-(unattended?1:active)*(item.at-item.buriedUntil)))
     collect(s,search?{x:0,y:0}:null)
+    keepFind(s)
     const hold=g.vac&&handsFree?0:active
     const interval=g.vac?1/(hold/g.period+(1-hold)/g.idle):g.period/hold
     if(!s.sort&&full(s)){advance(s,sellDelay);startSort(s)}
@@ -41,5 +45,5 @@ export function simulate({active,sellDelay,shopping,boostRate,handsFree=false},s
   if(s.sold!==TOTAL)throw Error('Incomplete simulation')
   mark()
   gaps.sort((a,b)=>a-b)
-  return {found:s.discovered,hours:s.elapsed/3600,paid,free,stages,median:gaps[Math.floor(gaps.length/2)],longest:gaps.at(-1)}
+  return {objects:s.lost,found:s.discovered,hours:s.elapsed/3600,paid,free,stages,median:gaps[Math.floor(gaps.length/2)],longest:gaps.at(-1)}
 }

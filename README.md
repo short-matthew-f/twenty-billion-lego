@@ -14,6 +14,20 @@ A freed model lifts above the pile. Your next tray sale pays the bonus and adds 
 
 The hands-free vacuum steers toward reachable sets when you release it. Holding Space also targets them. Finish each set before looking for the next one. You can clear the unit with an incomplete album. Older saves keep all sets already paid for.
 
+## Tools and exploration
+
+Tool 5 is a push roller. Drag it across the pile to sweep a strip into the bin. It replaces the rake at the same price and level. Its rotating paddles are inspired by the [1991 Brick Vac](https://www.brickeconomy.com/set/1666-1/lego-brick-vac). Hold under a steep patch of bricks to trigger a landslide. The slide can uncover more of a buried item without counting extra pieces.
+
+Tool 6 adds three vacuum modes.
+
+- **Wide** covers a broad path at full speed.
+- **Deep** concentrates on a narrower spot, cuts twice as many sections per grab and triggers landslides sooner. Its pickup interval is 4% longer.
+- **Scan** detects a signal 8% earlier, reaches farther and guides hands-free collection toward lost objects. Its pickup interval is 8% longer.
+
+Blue arrows mark ten lost objects. Check **Sets → Lost & found** for clues, warehouse changes and the next search depth. Recover all ten and sell 12 billion pieces to open Bay 20. Check the journal to revisit it. After the last sale you can keep digging for any missed objects or sets. The final sweep pays each missing collector bonus once and preserves the sold count.
+
+**Sets → Walk showroom** opens the 3D collection. Tap an unlocked album card to go straight to its display. Drag to look, use the direction pad or WASD to walk, and use the previous and next buttons to jump between exhibits. The walk needs WebGL 2. The album works without it.
+
 ## Upgrades
 
 - **Gear** increases pickup size, carrying capacity and sorting speed. Bigger trays also reduce handling time. Max out these three to move to the next tool.
@@ -48,13 +62,14 @@ Open http://localhost:4173/. GitHub Pages publishes the generated `docs/` direct
 - `npm test` checks sales, progression, final counts and collector milestones.
 - `npm run balance` simulates different input, shopping and boost frequencies. It reports sets recovered and the median and longest stretches between upgrades, counting time to the first purchase and from the last upgrade to the finish. Only actual upgrades count. The 4–6 hour target assumes regular shopping. Runs without purchases are included to test long gaps.
 - `npx playwright install chromium` and `node test/browser.js` exercise the game with an isolated local server, including an offline reload and a late-game save. Set `WEBKIT=1` for WebKit with the corresponding browser installed.
+- `node test/explore.js` checks the roller, landslides, scanner, showroom, Bay 20, train and final sweep with isolated saves. It supports `WEBKIT=1` as well.
 - `node test/dig.js` checks local changes to the pile with motion disabled, older saves, sale and reload, screen rotation, all three Extras and resetting.
 - `node test/performance.js` instruments WebGL and game animation callbacks in a 390 × 844 Chromium viewport at 2× density. Set `DPR=3` for a higher density. It checks geometry per frame during collection, verifies that digging marks remain when bricks settle and checks that the game sleeps when idle, in a menu or after a simulated visibility change. Frame counts depend on the machine and graphics driver.
 - `node pile.js` regenerates the 10,920 foreground poses with Rapier. Three.js uses a depth grid to separate the loose surface bricks from the cached interior. Grabs lift individual bricks from that surface, and loose pieces roll into the gaps. The suction stream follows the vacuum nozzle. The displayed pile represents the remaining inventory at a changing scale. Devices without WebGL 2 get a static render with shaded digging marks and simplified pickup effects.
 
 ## Phone rendering
 
-The renderer builds the room at startup, when the view changes and at 40 inventory milestones. It caches the resting surface, the bricks underneath and a deeper layer near the floor. A sparse map stores digging depth in fixed pile coordinates so that the marks stay in place after rotation. An extra rendering pass records which pixels belong to each brick. That lets a grab uncover the exact patch underneath a piece. A grid finds nearby visible bricks. Only moving pieces, the nozzle and its airflow need new 3D frames. The vacuum can reduce its visible stream on slower devices without affecting the number of pieces collected or sold. The current collector model is built from the album design and rendered once at display size. A 15-section mask and the silhouettes of surrounding bricks control what you see as you dig.
+The renderer builds the room at startup, when the view changes at 40 inventory milestones, and when a new warehouse area opens. It caches the resting surface, the bricks underneath and a deeper layer near the floor. A sparse map stores digging depth in fixed pile coordinates so that the marks stay in place after rotation. An extra rendering pass records which pixels belong to each brick. That lets a grab uncover the exact patch underneath a piece. A grid finds nearby visible bricks. Only moving pieces and active tools need new 3D frames. A slide checks nearby cells and moves at most 32 bricks. The showroom renders on entry, resize, movement and brief train rides, and releases its renderer on exit. The vacuum can reduce its visible stream on slower devices without affecting the number of pieces collected or sold. The current collector model is built from the album design and rendered once at display size. A 15-section mask and the silhouettes of surrounding bricks control what you see as you dig.
 
 The 3D layer has a 1.1 megapixel budget. Text and controls keep the browser’s native resolution. The game wakes for pickup, sorting and countdown events. The browser handles small idle animations such as the sparkle glints.
 

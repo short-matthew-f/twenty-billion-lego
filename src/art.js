@@ -60,7 +60,7 @@ const models=[
 ]
 export function design(item){
   const colors={r:'#ff4538',b:'#237fff',a:'#3be8ff',k:'#273354',w:'#f6fffc',y:'#ffd336',o:'#ff9329',g:'#45dc66',p:'#d550ff'}
-  const rows=models[item.id%15]
+  const rows=item.pattern||models[item.id%15]
   return rows.map(row=>[...row].map(c=>{
     if(c===' ')return null
     if(item.edition===1&&'brgp'.includes(c))return '#a3bddc'
