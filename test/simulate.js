@@ -1,4 +1,4 @@
-import {TOTAL,initial,gear,collect,full,startSort,price,available,buy,advance,options,perkValue,sparkDelay} from '../src/game.js'
+import {sets,TOTAL,initial,gear,collect,full,startSort,price,available,buy,advance,options,perkValue,sparkDelay} from '../src/game.js'
 
 export const profiles=[
   {name:'Focused',active:1,sellDelay:.3,shopping:15,boostRate:.85},
@@ -26,7 +26,11 @@ export function simulate({active,sellDelay,shopping,boostRate,handsFree=false},s
     }
     if(s.elapsed>boost&&boostRate){s.boost=perkValue(s,9);boost=s.elapsed+sparkDelay(s)/boostRate}
     const g=gear(s)
-    collect(s)
+    const item=sets[s.discovered]
+    // Unattended vacuums steer to the exposed model. Manual players
+    // follow the hint at different points in the search interval.
+    const search=item&&s.sold+s.tray>=item.at-(handsFree&&g.vac?1:active)*(item.at-item.buriedUntil)
+    collect(s,search?{x:0,y:0}:null)
     const hold=g.vac&&handsFree?0:active
     const interval=g.vac?1/(hold/g.period+(1-hold)/g.idle):g.period/hold
     if(!s.sort&&full(s)){advance(s,sellDelay);startSort(s)}
@@ -37,5 +41,5 @@ export function simulate({active,sellDelay,shopping,boostRate,handsFree=false},s
   if(s.sold!==TOTAL)throw Error('Incomplete simulation')
   mark()
   gaps.sort((a,b)=>a-b)
-  return {hours:s.elapsed/3600,paid,free,stages,median:gaps[Math.floor(gaps.length/2)],longest:gaps.at(-1)}
+  return {found:s.discovered,hours:s.elapsed/3600,paid,free,stages,median:gaps[Math.floor(gaps.length/2)],longest:gaps.at(-1)}
 }

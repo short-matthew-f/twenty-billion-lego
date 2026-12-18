@@ -6,6 +6,14 @@ Clear a storage unit with 20 billion bricks. Hold or drag to gather bricks, chas
 
 Keep picking in the same spot to carve a hollow. A few loose pieces tumble back, but the hollow stays after a sale and is saved with your run. Sweep across the pile to cut a wider path. As the whole pile drops, loose bricks soften older marks. The first broad change comes after roughly 230 pieces sold.
 
+## Buried collector sets
+
+Look for a piece of a model peeking out beneath a gold arrow. Hold over it or dig around its edges to uncover more. The first set is near the centre of the pile. Each later set is deeper and has its own position. Check Sets for your current discovery and the distance to the next layer.
+
+A freed model lifts above the pile. Your next tray sale pays the bonus and adds the model to your album. Digging elsewhere can expose the first glimpse, but you have to clear the model itself to earn the bonus. Sell trays as needed during the hunt. The game saves which parts you uncovered between sales, screen rotations and sessions.
+
+The hands-free vacuum steers toward reachable sets when you release it. Holding Space also targets them. Finish each set before looking for the next one. You can clear the unit with an incomplete album. Older saves keep all sets already paid for.
+
 ## Upgrades
 
 - **Gear** increases pickup size, carrying capacity and sorting speed. Bigger trays also reduce handling time. Max out these three to move to the next tool.
@@ -38,7 +46,7 @@ npm start
 Open http://localhost:4173/. GitHub Pages publishes the generated `docs/` directory on `main`. Rebuild after changes and commit the generated files with the source.
 
 - `npm test` checks sales, progression, final counts and collector milestones.
-- `npm run balance` simulates different input, shopping and boost frequencies. It reports median and longest stretches between upgrades, counting time to the first purchase and from the last upgrade to the finish. Only actual upgrades count. The 4–6 hour target assumes regular shopping. Runs without purchases are included to test long gaps.
+- `npm run balance` simulates different input, shopping and boost frequencies. It reports sets recovered and the median and longest stretches between upgrades, counting time to the first purchase and from the last upgrade to the finish. Only actual upgrades count. The 4–6 hour target assumes regular shopping. Runs without purchases are included to test long gaps.
 - `npx playwright install chromium` and `node test/browser.js` exercise the game with an isolated local server, including an offline reload and a late-game save. Set `WEBKIT=1` for WebKit with the corresponding browser installed.
 - `node test/dig.js` checks local changes to the pile with motion disabled, older saves, sale and reload, screen rotation, all three Extras and resetting.
 - `node test/performance.js` instruments WebGL and game animation callbacks in a 390 × 844 Chromium viewport at 2× density. Set `DPR=3` for a higher density. It checks geometry per frame during collection, verifies that digging marks remain when bricks settle and checks that the game sleeps when idle, in a menu or after a simulated visibility change. Frame counts depend on the machine and graphics driver.
@@ -46,7 +54,7 @@ Open http://localhost:4173/. GitHub Pages publishes the generated `docs/` direct
 
 ## Phone rendering
 
-The renderer builds the room at startup, when the view changes and at 40 inventory milestones. It caches the resting surface, the bricks underneath and a deeper layer near the floor. A sparse map stores digging depth in fixed pile coordinates so that the marks stay in place after rotation. An extra rendering pass records which pixels belong to each brick. That lets a grab uncover the exact patch underneath a piece. A grid finds nearby visible bricks. Only moving pieces, the nozzle and its airflow need new 3D frames. The vacuum can reduce its visible stream on slower devices without affecting the number of pieces collected or sold.
+The renderer builds the room at startup, when the view changes and at 40 inventory milestones. It caches the resting surface, the bricks underneath and a deeper layer near the floor. A sparse map stores digging depth in fixed pile coordinates so that the marks stay in place after rotation. An extra rendering pass records which pixels belong to each brick. That lets a grab uncover the exact patch underneath a piece. A grid finds nearby visible bricks. Only moving pieces, the nozzle and its airflow need new 3D frames. The vacuum can reduce its visible stream on slower devices without affecting the number of pieces collected or sold. The current collector model is built from the album design and rendered once at display size. A 15-section mask and the silhouettes of surrounding bricks control what you see as you dig.
 
 The 3D layer has a 1.1 megapixel budget. Text and controls keep the browser’s native resolution. The game wakes for pickup, sorting and countdown events. The browser handles small idle animations such as the sparkle glints.
 

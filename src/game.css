@@ -294,3 +294,14 @@ dialog.shop .tabs{position:sticky;top:0;z-index:1;box-shadow:0 0 0 3px #263c5f}
   .extra .buy{min-width:58px;padding-inline:5px;font-size:15px}
   .item.extra h3{font-size:15px}
 }
+.treasure,.findArrow{position:absolute;pointer-events:none}
+.findArrow{width:clamp(27px,4.2vh,38px);transform:translate(-50%,-100%);filter:drop-shadow(0 2px 3px #301800aa) drop-shadow(0 0 6px #ffb700)}
+.findArrow svg{display:block;animation:findBounce 1.4s ease-in-out infinite}
+@keyframes findBounce{50%{transform:translateY(-5px)}}
+.paused .findArrow svg{animation-play-state:paused}
+.treasure[data-exposed="100"]{transform:translateY(-50%);filter:drop-shadow(0 4px 9px #ffbd0799);animation:unearth .46s ease-out}
+@keyframes unearth{
+  from{transform:translateY(0) scale(.94)}
+  65%{transform:translateY(-55%) scale(1.08)}
+}
+.paused .treasure{animation-play-state:paused}

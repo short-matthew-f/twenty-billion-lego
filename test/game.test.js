@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {duration,bonus,sparkDelay,perks,options,available,value,throughput,TOTAL,initial,gear,collect,full,startSort,price,buy,advance,rigs,sets,remaining} from '../src/game.js'
+import {loadGame,uncovered,clearedSet,reachable,duration,bonus,sparkDelay,perks,options,available,value,throughput,TOTAL,initial,gear,collect,full,startSort,price,buy,advance,rigs,sets,remaining} from '../src/game.js'
 test('cash requires sorting, partial trays are allowed and bonuses pay once',()=>{
   const s=initial()
   assert.equal(collect(s),2)
@@ -11,7 +11,7 @@ test('cash requires sorting, partial trays are allowed and bonuses pay once',()=
   assert.equal(collect(s),0)
   assert.equal(advance(s,3).earn,2)
   for(let i=0;i<2;i++){
-    while(!full(s))collect(s)
+    while(!full(s))collect(s,{x:0,y:0})
     startSort(s)
     assert.equal(advance(s,4).found.length,i)
   }
@@ -68,6 +68,7 @@ test('piece price, bulk orders and set appraisal stack with exact cents',()=>{
   assert.equal(advance(s,6).earn,22.66)
   assert.equal(s.money,before+22.66)
   s.tray=10
+  s.exposed=0xfff // A fully uncovered kit in the second tray
   startSort(s)
   assert.equal(advance(s,6).earn,11+45)
 })
@@ -105,11 +106,12 @@ test('a complete run can purchase all gear and all permanent upgrades',()=>{
   const s=initial()
   for(let step=0;step<200000&&s.sold<TOTAL;step++){
     for(const i of options)if(available(s,i))buy(s,i)
-    collect(s)
+    collect(s,{x:0,y:0})
     if(full(s))startSort(s)
     advance(s,s.sort||gear(s).period)
   }
   assert.equal(s.sold,TOTAL)
+  assert.equal(s.discovered,45)
   assert.equal(s.rig,14)
   assert.deepEqual(s.mods,[3,3,3])
   assert.deepEqual(s.perks,perks.map(p=>p.tiers.length))
@@ -128,4 +130,43 @@ test('extras work in older saves and can only be bought once',()=>{
   assert.ok(buy(s,13))
   assert.ok(buy(s,6))
   assert.equal(bonus(s,{bonus:100}),140)
+})
+
+test('a dig opens the nearest part, never pays for digging elsewhere, and survives sale and reload',()=>{
+  let s=initial()
+  collect(s,{x:-.39,y:0})
+  assert.equal(s.exposed,1<<5)
+  collect(s,{x:.39,y:0})
+  assert.equal(s.exposed,(1<<5)|(1<<9))
+  const fraction=uncovered(s)
+  for(let tray=0;tray<2;tray++){
+    while(!full(s))collect(s,{x:1,y:.9})
+    startSort(s)
+    assert.deepEqual(advance(s,s.sort).found,[])
+  }
+  assert.ok(s.sold>sets[0].at)
+  s=loadGame(JSON.parse(JSON.stringify(s)))
+  assert.equal(uncovered(s),fraction)
+  while(!full(s))collect(s,{x:0,y:0})
+  assert.equal(clearedSet(s),sets[0])
+  startSort(s)
+  s=loadGame(JSON.parse(JSON.stringify(s)))
+  assert.equal(advance(s,s.sort).earn,20+sets[0].bonus)
+  assert.equal(s.discovered,1)
+  assert.equal(s.exposed,0)
+  assert.equal(reachable(s),null)
+  collect(s,{x:0,y:0})
+  assert.equal(s.exposed,0)
+  startSort(s)
+  assert.equal(advance(s,s.sort).earn,2)
+})
+
+test('old saves keep paid sets, new saves keep missed sets and no bonus is duplicated',()=>{
+  const paid=loadGame({sold:sets[10].at,money:123})
+  assert.equal(paid.discovered,11)
+  assert.equal(paid.money,123)
+  const missed=loadGame({...initial(),sold:sets[10].at})
+  assert.equal(missed.discovered,0)
+  assert.equal(reachable(missed),sets[0])
+  assert.equal(loadGame({sold:TOTAL}).discovered,45)
 })

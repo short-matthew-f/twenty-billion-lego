@@ -62,6 +62,7 @@ test('no simulated run has five minutes between upgrades, even without shopping'
     const id=profile.name+' / '+strategy
     assert.ok(run.longest<=300,id+' gap '+run.longest+'s')
     if(strategy==='none')assert.equal(run.paid,0)
+    if(strategy==='all')assert.equal(run.found,45,id+' collection')
     if(strategy==='all'&&!profile.handsFree)assert.ok(run.hours>=4&&run.hours<=6,id+' duration '+run.hours+'h')
   }
 })

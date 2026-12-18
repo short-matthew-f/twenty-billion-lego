@@ -58,15 +58,21 @@ const models=[
  ['     kk ','   kkkk ',' kkkkkk ',' kkkkkk ',' wwwwww ',' k    k '],
  ['   a   y','   k  k ','  wwwk  ','  awa   ',' wwwwwww',' k  k  k']
 ]
-export function model(item){
+export function design(item){
   const colors={r:'#ff4538',b:'#237fff',a:'#3be8ff',k:'#273354',w:'#f6fffc',y:'#ffd336',o:'#ff9329',g:'#45dc66',p:'#d550ff'}
-  const rows=models[item.id%15],scale=70/Math.max(rows.length,rows[0].length)
+  const rows=models[item.id%15]
+  return rows.map(row=>[...row].map(c=>{
+    if(c===' ')return null
+    if(item.edition===1&&'brgp'.includes(c))return '#a3bddc'
+    if(item.edition===2&&'brgpw'.includes(c))return '#ffc433'
+    return colors[c]
+  }))
+}
+export function model(item){
+  const rows=design(item),scale=70/Math.max(rows.length,rows[0].length)
   let tiles=''
-  rows.forEach((row,y)=>[...row].forEach((c,x)=>{
-    if(c===' ')return
-    let color=colors[c]
-    if(item.edition===1&&'brgp'.includes(c))color='#a3bddc'
-    if(item.edition===2&&'brgpw'.includes(c))color='#ffc433'
+  rows.forEach((row,y)=>row.forEach((color,x)=>{
+    if(!color)return
     tiles+=`<g transform="translate(${x} ${y})"><path d="M0 0 .23 -.22H1.23V.78L1 1H0Z" fill="${color}"/><path d="M0 0 .23 -.22H1.23L1 0Z" fill="white" opacity=".46"/><path d="M1 0 1.23 -.22V.78L1 1Z" opacity=".35"/><rect width="1" height="1" stroke="#101730" fill="none" stroke-width=".06" opacity=".3"/></g>`
   }))
   return svg('model',`<g transform="translate(${39-rows[0].length*scale/2} ${42-rows.length*scale/2}) scale(${scale})">${tiles}</g>`)

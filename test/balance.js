@@ -7,10 +7,10 @@ function clock(t){
 }
 const rows=[]
 for(const strategy of ['all','gear','none'])for(const profile of profiles){
-  const {stages,hours,paid,free,median,longest}=simulate(profile,strategy)
+  const {stages,hours,paid,free,found,median,longest}=simulate(profile,strategy)
   if(strategy==='all'&&profile.name==='Regular'){
     console.table(stages.map(({rig,minutes,sold})=>({tool:rigs[rig],minutes,sold})))
   }
-  rows.push({play:profile.name,shop:strategy,hours:+hours.toFixed(2),paid,free,median:clock(median),longest:clock(longest)})
+  rows.push({play:profile.name,shop:strategy,hours:+hours.toFixed(2),paid,free,found,median:clock(median),longest:clock(longest)})
 }
 console.table(rows)

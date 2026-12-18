@@ -20,6 +20,13 @@ try{
  await page.waitForTimeout(900)
  console.log('Ready, WebGL',await page.locator('.backdrop').count())
  await shot('start')
+ const visiblePixels=()=>page.locator('.treasure').evaluate(c=>{
+   const rgba=c.getContext('2d').getImageData(0,0,c.width,c.height).data
+   let count=0
+   for(let i=3;i<rgba.length;i+=4)if(rgba[i]>200)count++
+   return count
+ })
+ assert.equal(await page.locator('.treasure').isVisible(),false)
  await page.evaluate(()=>{
    window.frameSamples=[]
    function sample(t){window.frameSamples.push(t);if(window.frameSamples.length<900)requestAnimationFrame(sample)}
@@ -27,9 +34,14 @@ try{
  })
  await page.touchscreen.tap(195,554)
  await wait(()=>document.querySelector('#left').textContent==='19,999,999,998')
+ const tip=await visiblePixels()
+ assert.ok(tip>0)
  await page.mouse.move(195,554);await page.mouse.down()
  await wait(()=>document.querySelector('#count').textContent.startsWith('20 /'))
  await page.mouse.up()
+ const partial=await visiblePixels()
+ assert.ok(partial>tip)
+ await shot('partial')
  console.log('First tray timing',await page.evaluate(()=>{
    const f=window.frameSamples
    return {frames:f.length,seconds:(f.at(-1)-f[0])/1000}
@@ -57,12 +69,19 @@ try{
  await page.reload()
  await wait(()=>document.getElementById('money').textContent==='$8')
  assert.deepEqual(await digs(),first)
- console.log('Offline resume with saved digging OK')
+ assert.equal(await page.locator('.treasure').getAttribute('data-exposed'),'83')
+ assert.equal(await visiblePixels(),partial)
+ console.log('Offline resume with saved digging and partially uncovered set OK')
  await page.mouse.move(195,554);await page.mouse.down()
  await wait(()=>document.querySelector('#count').textContent.startsWith('20 /'))
  await page.mouse.up()
+ assert.equal(await page.locator('.treasure').getAttribute('data-exposed'),'100')
+ assert.ok(await visiblePixels()>partial)
+ await shot('uncovered')
  await click('sell')
  await wait(()=>document.querySelector('#money').textContent==='$64')
+ assert.equal(await page.locator('.treasure').isVisible(),false)
+ assert.equal(await page.evaluate(()=>JSON.parse(localStorage['twenty-billion-lego-v1']).discovered),1)
  await click('upgrades');await buy(1);await tab(1);await buy(4)
  await click('close')
  await wait(()=>document.querySelector('#count').textContent==='0 / 26'&&document.querySelector('#pace').textContent.includes('$1.10'))
@@ -94,7 +113,7 @@ try{
     const key='twenty-billion-lego-v1'
     const save=JSON.parse(localStorage.getItem(key))
     delete save.work;delete save.overdrive;delete save.workingUntil
-    localStorage.setItem(key,JSON.stringify({...save,money:2012023000,sold:19875000000,tray:0,rig:14,mods:[3,3,3]}))
+    localStorage.setItem(key,JSON.stringify({...save,money:2012023000,sold:19875000000,discovered:44,tray:0,rig:14,mods:[3,3,3]}))
  })
  await page.reload()
  await wait(()=>document.getElementById('money').textContent==='$2.01B')
@@ -102,6 +121,7 @@ try{
  await shot('vac')
  await wait(()=>document.querySelector('#panelTitle').textContent==='Unit cleared!')
  await shot('win')
+ assert.match(await page.textContent('#content'),/45 of 45 sets found/)
  console.log('Vacuum, automatic sort and end OK')
  await click('close')
  await click('settings');await click('reset');await click('confirm')

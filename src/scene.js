@@ -1,3 +1,4 @@
+import {treasure} from './treasure.js'
 import * as T from 'three'
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
@@ -388,6 +389,7 @@ export function warehouse(canvas){
     }
     ctx.drawImage(rest,0,0)
     renderer.clear()
+    if(current)paintSet(current,true)
   }
   function resize(force=false){
     const w=canvas.clientWidth,h=canvas.clientHeight
@@ -596,12 +598,30 @@ export function warehouse(canvas){
     }
     return nearest
   }
+  const paintSet=treasure(canvas,renderer,brick(1,1),(ctx,x,y,size,covered)=>{
+    if(!grid)return
+    const radius=size*.68
+    const scale=ctx.canvas.width/size
+    ctx.save()
+    ctx.setTransform(scale*width/canvas.width,0,0,scale*height/canvas.height,
+      (.5*size-x)*scale,(.5*size-y)*scale)
+    for(let r=row(y-radius);r<=row(y+radius);r++){
+      for(let c=col(x-radius);c<=col(x+radius);c++){
+        for(const b of grid[r*cols+c]){
+          if(covered((b.x-x)/size,(b.y-y)/size))ctx.fill(b.path)
+        }
+      }
+    }
+    ctx.restore()
+  })
+  let current
   new ResizeObserver(()=>resize()).observe(canvas)
   canvas.addEventListener('webglcontextrestored',()=>resize(true))
   return {
     dig,
     nearest,
-    update(progress,history){
+    update(progress,history,state){
+      current=state
       // Preserve the sense of an immense reserve while the foreground thins.
       // The first broad shift comes at about 230 pieces sold, then the
       // intervals grow with the player’s tools.
@@ -623,6 +643,7 @@ export function warehouse(canvas){
         if(width>1)render()
         return true
       }
+      if(width>1)paintSet(current)
     },
     moveTool,
     samples(count){
@@ -683,9 +704,13 @@ function fallback(canvas){
       ctx.fillRect(x-r,y-r,2*r,2*r)
     }
   }
-  new ResizeObserver(draw).observe(canvas)
+  const paintSet=treasure(canvas)
+  let state
+  new ResizeObserver(()=>{draw();if(state)paintSet(state)}).observe(canvas)
   return {
-    update(progress,history){
+    update(progress,history,next){
+      state=next
+      paintSet(state)
       canvas.style.opacity=progress===1?0:1
       if(history!==digs){digs=history;draw();return true}
     },

@@ -27,7 +27,7 @@ export function perkValue(s,i){
   return p.base+level(s,i)*p.step
 }
 export const sparkDelay=s=>24-perkValue(s,14)
-export const initial=()=>({money:0,sold:0,tray:0,digs:{},rig:0,mods:[0,0,0],perks:perks.map(()=>0),sort:0,elapsed:0,work:0,workingUntil:0,overdrive:0,boost:0,muted:false,motion:true,haptics:true})
+export const initial=()=>({money:0,sold:0,tray:0,discovered:0,exposed:0,digs:{},rig:0,mods:[0,0,0],perks:perks.map(()=>0),sort:0,elapsed:0,work:0,workingUntil:0,overdrive:0,boost:0,muted:false,motion:true,haptics:true})
 const scale=r=>2.865**r
 const costs=[55,200,355,500,655,760,845,906,960,985,998,1008,1024,1040,1050]
 const inflation=t=>1+t*.07
@@ -91,12 +91,13 @@ export function gear(s){
 }
 export function remaining(s){return TOTAL-s.sold-s.tray}
 export function full(s){return s.tray>=gear(s).capacity||!remaining(s)}
-export function collect(s){
+export function collect(s,aim){
   if(s.sort)return 0
   const g=gear(s)
   const n=Math.min(remaining(s),g.capacity-s.tray,Math.ceil(g.batch*(s.boost?perkValue(s,8)/100:1)))
   if(n)s.workingUntil=s.elapsed+5
   s.tray+=n
+  if(n&&aim)excavate(s,aim)
   if(full(s)&&g.auto)startSort(s)
   return n
 }
@@ -121,7 +122,67 @@ for(let i=0;i<45;i++){
   const begin=stage===0?0:Math.round(scale(stage-1)*costs[stage-1]*16)
   const end=stage===14?TOTAL:Math.round(scale(stage)*costs[stage]*16)
   const at=stage===0?[30,230,780][part]:Math.round(begin+(end-begin)*[.12,.48,.89][part])
-  sets.push({at,bonus:Math.round((end-begin)*[.041,.057,.072][part]),name:names[i%15],edition:Math.floor(i/15),id:i})
+  // The leading edge of a kit appears just above its old sales depth.
+  // The first car is within reach immediately.
+  const previous=sets.at(-1)?.at||0
+  const buriedUntil=i===0?0:Math.round(at-(at-previous)*.04)
+  sets.push({at,buriedUntil,bonus:Math.round((end-begin)*[.041,.057,.072][part]),name:names[i%15],edition:Math.floor(i/15),id:i})
+}
+export function loadGame(saved){
+  const s=Object.assign(initial(),saved)
+  s.perks=perks.map((_,i)=>level(s,i+4))
+  // Old versions sold every set at its milestone. Credit just those sales
+  // once, without awarding their bonuses a second time.
+  if(saved?.discovered==null)s.discovered=sets.filter(t=>t.at<=s.sold).length
+  return s
+}
+export function reachable(s){
+  const item=sets[s.discovered]
+  return item&&s.sold+s.tray>=item.buriedUntil&&s.sold<TOTAL?item:null
+}
+export function peekingSet(s){
+  const item=reachable(s)
+  if(item?.id===0&&!s.exposed&&s.sold+s.tray<8)return null
+  return item
+}
+// The fifteen sections belong to the model, so rotation and resizing
+// preserve which side is uncovered. A hold works outwards from the finger.
+export function sections(mask){
+  let n=0
+  for(let m=mask;m;m&=m-1)n++
+  return n
+}
+export function uncovered(s){
+  return Math.min(1,sections(s.exposed)/(12+(sets[s.discovered]?.edition||0)))
+}
+export function clearedSet(s){
+  return uncovered(s)===1?reachable(s):null
+}
+export function site(item,w,h){
+  const id=item.id
+  const x=id===0?0:(((id*7)%11)-5)/5
+  const y=id===0 ? .60 : .46+((id*3)%7)*.023
+  const size=Math.min(w*.41,h*.195,196)
+  // Keep the centre above the tray even on compact standalone screens.
+  const dock=w<=700&&h>=w?215:110
+  return {x:w/2+x*Math.min(w*.25,h*.32),y:Math.min(h*y,h-dock-size*.44),size}
+}
+export function sectionAt(x,y){
+  const clamp=(n,max)=>Math.max(0,Math.min(max,Math.floor(n)))
+  return clamp(x*5+2.5,4)+5*clamp(y*4+1.5,2)
+}
+function excavate(s,{x,y}){
+  if(!reachable(s)||clearedSet(s)||Math.hypot(x,y)>.73)return
+  for(let k=0;k<(s.rig>=VAC?2:1);k++){
+    let nearest,dist=Infinity
+    for(let i=0;i<15;i++){
+      if(s.exposed&(1<<i))continue
+      const d=((i%5-2)/5-x)**2+((Math.floor(i/5)-1)/4-y)**2
+      if(d<dist){nearest=i;dist=d}
+    }
+    s.exposed|=1<<nearest
+    if(clearedSet(s))break
+  }
 }
 export function bonus(s,item){
   return Math.round(item.bonus*(100+perkValue(s,6)+perkValue(s,13))/100)
@@ -140,7 +201,9 @@ export function advance(s,dt){
   if(!s.sort)return
   s.sort=Math.max(0,s.sort-dt)
   if(s.sort)return
-  const found=sets.filter(item=>item.at>s.sold&&item.at<=s.sold+s.tray)
+  const item=clearedSet(s)
+  const found=item?[item]:[]
+  if(item){s.discovered++;s.exposed=0}
   const pieces=s.tray,earn=found.reduce((sum,item)=>sum+bonus(s,item),value(s))
   s.money=Math.round(100*(s.money+earn))/100;s.sold+=pieces;s.tray=0
   const upgrade=s.work>=FREE_AFTER&&s.sold<TOTAL?freeUpgrade(s):null

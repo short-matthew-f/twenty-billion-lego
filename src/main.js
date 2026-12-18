@@ -1,6 +1,6 @@
 import {warehouse} from './scene.js'
 import {block,coin,tray,arrows,trophy,hand,model,shoes,inspector,pizza} from './art.js'
-import {FREE_AFTER,nextFree,sparkDelay,perks,level,perkValue,options,bonus,value,TOTAL,initial,gear,collect,full,startSort,duration,price,available,buy,advance,rigs,sets,remaining,throughput,branches,editions,AUTO,VAC} from './game.js'
+import {loadGame,reachable,peekingSet,site,uncovered,clearedSet,FREE_AFTER,nextFree,sparkDelay,perks,level,perkValue,options,bonus,value,TOTAL,initial,gear,collect,full,startSort,duration,price,available,buy,advance,rigs,sets,remaining,throughput,branches,editions,AUTO,VAC} from './game.js'
 import speaker from 'lucide-static/icons/volume-2.svg'
 import muted from 'lucide-static/icons/volume-x.svg'
 import timerIcon from 'lucide-static/icons/timer.svg'
@@ -28,9 +28,7 @@ function timeSpan(seconds){
 }
 const key='twenty-billion-lego-v1'
 let s=initial()
-try{Object.assign(s,JSON.parse(localStorage.getItem(key)))}catch{}
-// Older saves have only the original eight permanent upgrades.
-s.perks=perks.map((_,i)=>s.perks[i]??0)
+try{s=loadGame(JSON.parse(localStorage.getItem(key)))}catch{}
 let dirty=false,pointer=null,noticeTimer,saveTimer
 function changed(){
   dirty=true
@@ -83,23 +81,24 @@ function hud(){
   $('bin').style.setProperty('--load',Math.min(1,s.tray/g.capacity*2))
   $('fill').style.width=s.tray/g.capacity*100+'%'
   $('sell').disabled=!s.tray||!!s.sort||s.sold===TOTAL
-  const amount=s.tray?'<small>'+money(value(s))+(full(s)&&level(s,5)?' · Bulk':'')+'</small>':''
+  const target=peekingSet(s),ready=clearedSet(s)
+  const amount=s.tray?'<small>'+money(value(s)+(ready?bonus(s,ready):0))+(full(s)&&level(s,5)?' · Bulk':'')+'</small>':''
   html('sale',s.sort?'Sorting…':s.sold===TOTAL?'Sold out':coin+'<span>Sort &amp; Sell'+amount+'</span>')
   $('upgrades').classList.toggle('ready',options.some(i=>available(s,i))&&s.sold!==TOTAL)
-  const next=sets.find(item=>item.at>s.sold)
-  const goal=next&&next.at-s.sold-s.tray<=g.capacity*3
   let message=''
   if(s.sold===TOTAL)message='Storage unit cleared!'
+  else if(ready)message=`<span>${target.name} · <b>+${money(bonus(s,target))} on sale</b></span>`
   else if(full(s)&&!s.sort)message='Tray full · <b>Sort &amp; Sell</b>'
   else if(s.work>=FREE_AFTER-60)message=freeLabel()
+  else if(target&&s.exposed)message=`<span>Dig out <b>${target.name}</b> · ${Math.round(uncovered(s)*100)}%</span>`
+  else if(target)message='<span>Dig under the <b>gold arrow</b></span>'
   else if(s.boost)message='⚡ '+perkValue(s,8)/100+'× pickup · '+Math.ceil(s.boost)+'s'
   else if(!s.sold&&!s.tray)message=hand+'<span><b>Hold or drag</b> to collect bricks</span>'
   else if(!s.sold)message='<span>At 2 per grab, that’s <b>10 billion grabs</b></span>'
   else if(bare&&s.money>=12)message='Spend your cash in <b>Upgrades</b>'
-  else if(goal)message='<span>'+next.name+' · <b>'+fmt(next.at-s.sold)+'</b> to sort</span>'
   else message=nextGoal()||(g.vac?'Auto vacuum · Hold to speed up':s.sold<200&&!cooldown?'Tap sparkles for a boost':'')
   html('message',message)
-  if(scene.update(s.sold/TOTAL,s.digs))shine()
+  if(scene.update(s.sold/TOTAL,s.digs,s))shine()
   changed()
 }
 let cooldown=0
@@ -157,12 +156,22 @@ function pick(active){
   if(!active&&!g.vac||s.sort||full(s))return
   let x=active?pointer.x:rect.width*(.5+.2*Math.sin(s.elapsed*1.2))
   let y=active?pointer.y:rect.height*(.5+.093*Math.cos(s.elapsed*2))
+  const item=sets[s.discovered]
+  const target=item&&site(item,rect.width,rect.height)
+  if(target&&reachable(s)&&!clearedSet(s)&&(pointer?.id==='key'||!active)){
+    x=target.x;y=target.y
+  }
   const spark=active&&targets.some(([u,v])=>Math.hypot(x-u*rect.width,y-v*rect.height)<Math.max(37,rect.height*.064)*perkValue(s,10)/100)
   if(spark&&!cooldown&&!s.boost){
     s.boost=perkValue(s,9);cooldown=sparkDelay(s);shine();burst(x,y+rect.top);chime(800)
   }
-  const n=collect(s)
+  const wasReady=clearedSet(s)
+  const n=collect(s,target&&{x:(x-target.x)/target.size,y:(y-target.y)/target.size})
   if(!n)return
+  if(!wasReady&&clearedSet(s)){
+    chime(890);buzz([12,35,12])
+    burst(target.x,target.y+rect.top)
+  }
   // Record excavation independently of animation quality or motion settings.
   const lifted=scene.dig?.(x,y,n,s.rig,active)
   const trayRect=$('bin').getBoundingClientRect()
@@ -235,7 +244,7 @@ function sold({found,earn,upgrade}){
   float('+'+money(earn),rect.left+rect.width/2,rect.top,0,-92,'#ffdd42',1050)
   let gift=''
   if(found.length){
-    const item=found.at(-1)
+    const item=found[0]
     $('sets').classList.add('ready')
     gift=`<div class="gift">${model(item)}<div><div class="label">Collector set sold</div>${editions[item.edition]} ${item.name}<br><em>+$${fmt(bonus(s,item))} bonus</em></div></div>`
     burst(play.clientWidth/2,play.clientHeight*.33)
@@ -382,10 +391,10 @@ function shop(tab=0,previous=0){
     <div>${rate(speed)} sold/sec <strong>${timeSpan(unsold/speed)}</strong></div>
     ${faster?`<p>${Math.round((speed/previous-1)*100)}% faster · ${timeSpan(unsold/previous-unsold/speed)} saved</p>`:'<p>Time to clear with no more upgrades</p>'}
   </section>`
-  const upcoming=sets.find(t=>t.at>s.sold)
+  const upcoming=sets[s.discovered]
   const preview=upcoming?`<div class="item featured">${model(upcoming)}
     <div><div class="label">Next collector bonus</div><h3>${editions[upcoming.edition]} ${upcoming.name}</h3>
-    <p><em>+${money(bonus(s,upcoming))}</em> after ${fmt(upcoming.at-s.sold)} more pieces</p></div></div>`:''
+    <p><em>+${money(bonus(s,upcoming))}</em> when you uncover and sell it</p></div></div>`:''
   const details=[
     forecast+rows+step+`<p class="center">${s.work>=FREE_AFTER-60?freeLabel()+'<br>':''}${g.vac?'Vacuum and auto-sort active':g.auto?'Auto-sort active · Hands-free vacuum at tool 6':'Auto-sort at tool 3 · Hands-free vacuum at tool 6'}</p>`,
     `<div class="summary">Full tray <em>${money(value({...s,tray:g.capacity}))}</em></div>`+groups[1].map(perkRow).join('')+preview,
@@ -417,21 +426,27 @@ function shop(tab=0,previous=0){
 $('upgrades').onclick=()=>{sync();if(!panel.open)shop()}
 function album(){
   $('sets').classList.remove('ready')
-  const count=sets.filter(item=>item.at<=s.sold).length
-  const item=sets[count],prev=sets[count-1]?.at||0
+  const count=s.discovered
+  const item=sets[count],percent=Math.round(uncovered(s)*100)
+  let hint=''
+  if(s.sold===TOTAL)hint='Missed this run'
+  else if(clearedSet(s))hint='Ready to sell with this tray'
+  else if(peekingSet(s))hint=percent+'% uncovered · Dig under the gold arrow'
+  else if(reachable(s))hint='Start digging near the middle of the pile'
+  else if(item)hint='Dig '+fmt(item.buriedUntil-s.sold-s.tray)+' more pieces to reach this layer'
   const headline=item?`<div class="item featured">${model(item)}
-      <div><div class="label">Next discovery</div><h3>${editions[item.edition]} ${item.name}</h3><p>Sort ${exact(item.at-s.sold)} more pieces</p>
-      <div class="track"><div style="width:${100*(s.sold-prev)/(item.at-prev)}%"></div></div></div></div>`:''
+      <div><div class="label">Next discovery · +${money(bonus(s,item))}</div><h3>${editions[item.edition]} ${item.name}</h3><p>${hint}</p>
+      <div class="track"><div style="width:${percent}%"></div></div></div></div>`:''
   openPanel('Collector sets',`<div class="row"><h3>${count} / ${sets.length} found</h3>${trophy}</div>
-    ${headline}<p>Sorting reveals rare sets. Each one sells automatically for a cash bonus.</p>
-    ${editions.map((ed,k)=>`<h3 class="section">${ed} edition</h3><div class="album">${sets.slice(k*15,k*15+15).map(t=>`<div class="card ${t.at>s.sold?'locked':''}">${model(t)}${t.name}<br><em>+$${fmt(bonus(s,t))}</em></div>`).join('')}</div>`).join('')}`)
+    ${headline}<p>Free each model to reach the next one. Selling the tray adds it to your album and pays its bonus. The hands-free vacuum can help dig it out.</p>
+    ${editions.map((ed,k)=>`<h3 class="section">${ed} edition</h3><div class="album">${sets.slice(k*15,k*15+15).map(t=>`<div class="card ${t.id>=count?'locked':''}">${model(t)}${t.name}<br><em>+$${fmt(bonus(s,t))}</em></div>`).join('')}</div>`).join('')}`)
 }
 $('sets').onclick=()=>{sync();if(!panel.open)album()}
 function clock(){
   return Math.floor(s.elapsed/3600)+'h '+Math.floor(s.elapsed%3600/60)+'m'
 }
 function finish(){
-  openPanel('Unit cleared!',`<div class="center finish">${trophy}<div class="big">20,000,000,000</div><h3>Every last piece sold</h3><p>${clock()} played · All 45 sets found</p><p>Final balance <em>$${exact(s.money)}</em></p><button class="green buy" id="album">See your collection</button></div>`)
+  openPanel('Unit cleared!',`<div class="center finish">${trophy}<div class="big">20,000,000,000</div><h3>Every last piece sold</h3><p>${clock()} played · ${s.discovered} of ${sets.length} sets found</p><p>Final balance <em>$${exact(s.money)}</em></p><button class="green buy" id="album">See your collection</button></div>`)
   $('album').onclick=album
 }
 function toggle(name){
@@ -448,6 +463,7 @@ function settings(){
     <div class="options">${[['muted','Sound',!s.muted],['motion','Animation',s.motion],['haptics','Vibration',s.haptics]].map(([id,name,on])=>`<button data-toggle="${id}">${name}<em>${on?'On':'Off'}</em></button>`).join('')}</div>
     <h3>How to play</h3>
     <p>Hold or drag over the pile to fill your tray. Keep digging in one spot to expose the lower layers. The game saves your digging marks. Grab a sparkle for ${perkValue(s,9)} seconds of faster collecting. Sort &amp; Sell pays ${perkText(4,perkValue(s,4))} per piece, plus any full-tray and collector bonuses.</p>
+    <p>Watch for a gold arrow. Dig around the exposed set to uncover it, then sell the tray for a bonus. Check Sets to see your progress. Let go to give a hands-free vacuum a chance to seek it out.</p>
     <p>Use Gear to increase carrying capacity, pickup size and sorting speed. Sales, Boosts and Extras improve every tool. Auto-sort sells full trays. Vacuums keep gathering while you play. Hold to speed them up.</p>
     <p>Work for four minutes without an upgrade and your next sale fits a free one. It improves your lowest gear level, unlocks the next tool when all three are maxed, or adds Overdrive to a fully upgraded Quantum vacuum. Each upgrade restarts the timer.</p>
     <p>Workshop estimates assume continuous collecting, immediate sales and no temporary boosts or future upgrades. Each tray upgrade also cuts handling time.</p>
