@@ -17,7 +17,7 @@ export function reserves(scene,palette){
   for(let row=0;row<7;row++){
     const points=[]
     const depth=7.8+row*6.5
-    const step=row===0?.29:.245
+    const step=row===0?.237:.226
     for(let z=depth;z<depth+6.5;z+=step){
       const span=z<10?8:Math.min(19,z*.54+4.1)
       for(let x=-span;x<span;x+=step){
@@ -32,7 +32,7 @@ export function reserves(scene,palette){
     for(let i=0;i<points.length;i++){
       dummy.position.set(...points[i])
       dummy.rotation.set(rand()*2-1,rand()*6,rand()*2-1)
-      const scale=(row?.42:.5)*(.8+rand()*.43)
+      const scale=(row?.35:.39)*(.8+rand()*.43)
       dummy.scale.set(scale*(.72+rand()*.45),scale,scale)
       dummy.updateMatrix()
       mesh.setMatrixAt(i,dummy.matrix)

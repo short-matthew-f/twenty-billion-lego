@@ -33,6 +33,6 @@ Open http://localhost:4173/. GitHub Pages publishes the generated `docs/` direct
 - `npm test` checks sales, progression, final counts and collector milestones.
 - `npm run balance` simulates different input, shopping and boost frequencies. Estimated play times assume regular upgrades and exclude breaks.
 - `npx playwright install chromium` and `node test/browser.js` exercise the game with an isolated local server, including an offline reload and a late-game save. Set `WEBKIT=1` for WebKit with the corresponding browser installed.
-- `node pile.js` regenerates the initial positions with Rapier. Three.js renders the scene with instanced meshes, contact shading, and a separate moving layer. The displayed pile represents the remaining inventory at a changing scale. Devices without WebGL 2 get a static render with simplified pickup effects.
+- `node pile.js` regenerates the 10,920 foreground poses with Rapier. Three.js uses a depth grid to separate the loose surface bricks from the cached interior. Grabs lift individual bricks from that surface, and loose pieces roll into the gaps. The suction stream follows the vacuum nozzle. The displayed pile represents the remaining inventory at a changing scale. Devices without WebGL 2 get a static render with simplified pickup effects.
 
 An independent fan game. LEGO is a trademark of the LEGO Group, which does not sponsor, authorize or endorse this game. Third-party licenses are included in [licenses.txt](docs/licenses.txt).

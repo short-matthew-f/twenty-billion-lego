@@ -33,11 +33,20 @@ try{
  await page.waitForTimeout(900)
  console.log('Ready, WebGL',await page.locator('.backdrop').count())
  await shot('start')
+ await page.evaluate(()=>{
+   window.frameSamples=[]
+   function sample(t){window.frameSamples.push(t);if(window.frameSamples.length<900)requestAnimationFrame(sample)}
+   requestAnimationFrame(sample)
+ })
  await page.touchscreen.tap(191,390)
  await wait(()=>document.querySelector('#left').textContent==='19,999,999,998')
  await page.mouse.move(178,378);await page.mouse.down()
  await wait(()=>document.querySelector('#count').textContent.startsWith('20 /'))
  await page.mouse.up()
+ console.log('First tray timing',await page.evaluate(()=>{
+   const f=window.frameSamples
+   return {frames:f.length,seconds:(f.at(-1)-f[0])/1000}
+ }))
  await click('sell')
  await wait(()=>document.getElementById('money').textContent==='$20')
  await click('upgrades');await shot('shop')
@@ -95,9 +104,8 @@ try{
    await page.waitForTimeout(500)
    await shot(width)
    if(width===1366&&process.env.BACKDROP){
-     const data=await page.locator('canvas.backdrop').evaluate(c=>c.toDataURL('image/jpeg',.9))
-     const {writeFileSync}=await import('node:fs')
-     writeFileSync('src/warehouse.jpg',Buffer.from(data.split(',')[1],'base64'))
+     await page.addStyleTag({content:'header,#bar,#shine,#effects,#notice,#play:after{display:none!important}'})
+     await page.screenshot({path:'src/warehouse.jpg',quality:92})
    }
  }
  assert.deepEqual(errors,[])

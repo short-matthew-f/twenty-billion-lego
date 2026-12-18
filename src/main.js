@@ -134,19 +134,19 @@ function pick(active){
   const tx=trayRect.left+trayRect.width/2,ty=trayRect.top+trayRect.height/2-rect.top
   if(s.motion){
     // One visible brick per piece at first, then a growing stream of samples.
-    const count=Math.min(n,6+Math.floor(s.rig*.65))
-    const radius=Math.min(rect.width*.39,38+s.rig*8+s.mods[0]*6)
+    const count=Math.min(n,g.vac?12+2*s.rig:6+2*s.rig)
+    const radius=Math.min(rect.width*.39,19+s.rig*7+s.mods[0]*5)
     const selected=new Set()
     for(let i=0;i<count;i++){
       const a=i*2.4+s.elapsed
-      const r=i===0&&!g.vac?0:radius*(.6+.4*i/count)
-      const px=x+r*Math.cos(a),py=y+r*Math.sin(a)+(g.vac?55:0)
+      const r=i===0&&!g.vac?0:radius*Math.sqrt((i+1)/count)
+      const px=x+r*Math.cos(a),py=y+r*Math.sin(a)+(g.vac?28:0)
       const b=scene.nearest(px,py,selected)
       if(b)selected.add(b)
       if(scene.fly)scene.fly(b,b?.x??px,b?.y??py,g.vac?x:tx,g.vac?y:ty,g.vac,i/count,s.rig)
       else if(i<4)float(block(),px,py+rect.top,tx-px,ty-py)
     }
-    float('+'+fmt(n),x+12,y+rect.top-25,12,-66,s.boost?'#ffe252':'#fff')
+    float('+'+fmt(n),x+12,y+rect.top-(g.vac?49:25),12,-66,s.boost?'#ffe252':'#fff',g.vac?330:600)
     pop('bin')
   }
   if(active){
@@ -172,6 +172,7 @@ play.onpointerdown=e=>{
 play.onpointermove=e=>{
   if(pointer?.id===e.pointerId){
     pointer.x=e.clientX;pointer.y=e.clientY-play.getBoundingClientRect().top
+    if(s.rig>=VAC&&s.motion&&!s.sort)scene.moveTool?.(pointer.x,pointer.y,s.rig)
   }
 }
 play.onlostpointercapture=e=>{if(pointer?.id===e.pointerId)release()}
@@ -226,7 +227,12 @@ function tick(now){
     }else{
       if(wasSorting)$('sortFill').style.transform='scaleX(0)'
       untilPickup-=dt
-      if(untilPickup<=0&&(pointer||s.rig>=VAC))pick(!!pointer)
+      if(untilPickup<=0&&(pointer||s.rig>=VAC)&&!full(s)){
+        // Carry the fractional frame into the next grab on slower phones.
+        const late=Math.max(-dt,untilPickup)
+        pick(!!pointer)
+        untilPickup+=late
+      }
     }
     wasSorting=!!s.sort
   }
